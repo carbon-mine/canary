@@ -24,7 +24,13 @@ async function appJwt(id: string, pem: string) {
 }
 
 export class GitHubError extends Error {
-  constructor(readonly status: number, readonly retryAfterSeconds?: number) {
+  constructor(
+    readonly status: number,
+    readonly retryAfterSeconds?: number,
+    readonly endpoint?: string,
+    readonly acceptedPermissions?: string,
+    readonly category?: string,
+  ) {
     super("GitHub API status " + status);
   }
 }
@@ -47,7 +53,16 @@ export async function github<T>(
       ? Number(response.headers.get("x-ratelimit-reset")) - Math.floor(Date.now() / 1000)
       : undefined;
     const seconds = retry === null ? reset : Number(retry);
-    throw new GitHubError(response.status, seconds && seconds > 0 && Number.isFinite(seconds) ? seconds : undefined);
+    const required = response.headers.get("x-accepted-github-permissions") ?? "";
+    const accepted = /^[a-z0-9_,;= ]{1,240}$/.test(required) ? required : undefined;
+    const payload = await response.json<{ message?: unknown }>().catch(() => null);
+    const message = typeof payload?.message === "string" ? payload.message.toLowerCase() : "";
+    const category = message.includes("rate limit") ? "rate_limit" :
+      message.includes("not accessible by integration") ? "integration_access" : undefined;
+    // The URL uses fixed GitHub routes, but IDs and queries do not belong in logs.
+    const endpoint = method + " " + path.replace(/\?.*$/, "").replace(/\d+/g, "{id}");
+    throw new GitHubError(response.status, seconds && seconds > 0 && Number.isFinite(seconds) ? seconds : undefined,
+      endpoint, accepted, category);
   }
   return { data: await response.json<T>(), next: response.headers.get("link")?.includes('rel="next"') ?? false };
 }
