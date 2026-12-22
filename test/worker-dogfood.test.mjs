@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createHmac, generateKeyPairSync } from 'node:crypto';
 import { readdirSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 
@@ -16,10 +16,13 @@ let paths = [{ filename: 'src/policy.ts' }];
 let comment;
 const writes = [];
 let pullReads = 0;
+const bundle = process.env.CANARY_WORKER_BUNDLE;
+const modulesRoot = bundle ? dirname(resolve(bundle)) : resolve('dist');
+const modules = bundle ? [basename(bundle)] :
+  ['worker.js', ...readdirSync(modulesRoot).filter(file => file !== 'worker.js' && file.endsWith('.js'))];
 const testWorker = new Miniflare(convertV4MiniflareOptions({ workers: [{ name: 'canary-fixture',
-  modulesRoot: resolve('dist'),
-  modules: ['worker.js', ...readdirSync('dist').filter(file => file !== 'worker.js' && file.endsWith('.js'))]
-    .map(file => ({type:'ESModule',path:resolve('dist',file)})),
+  modulesRoot,
+  modules: modules.map(file => ({type:'ESModule',path:resolve(modulesRoot,file)})),
   compatibilityDate: '2026-12-22',
   durableObjects: { REPOSITORY:{ className:'RepositoryReview', useSQLite:true } },
   bindings: {

@@ -1,0 +1,47 @@
+name: canary release candidate
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    name: Build and verify the deployment bundle
+    if: github.ref == 'refs/heads/main' && github.repository == 'carbon-mine/canary'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Run repository checks
+        run: npm run verify
+      - name: Build and smoke-test the deployment bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          bundle="$RUNNER_TEMP/canary-candidate"
+          npm exec -- wrangler deploy --dry-run --env staging --outdir "$bundle"
+          CANARY_WORKER_BUNDLE="$bundle/worker.js" node --test test/worker-dogfood.test.mjs
+          cd "$bundle"
+          sha256sum worker.js > SHA256SUMS
+          printf '%s\n' "$GITHUB_SHA" > REVISION
+          sha256sum --check SHA256SUMS
+      - name: Upload the verified candidate
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: canary-candidate-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/canary-candidate/worker.js
+            ${{ runner.temp }}/canary-candidate/SHA256SUMS
+            ${{ runner.temp }}/canary-candidate/REVISION
+          if-no-files-found: error
+          retention-days: 14

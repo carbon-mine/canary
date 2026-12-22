@@ -11,6 +11,10 @@ The rules-only pilot accepts signed pull request and push events from the config
 
 The pilot example is [PR #5](https://github.com/carbon-mine/canary/pull/5). The production configuration defaults to shadow. A later deployment from the checked-in configuration returns the pilot to shadow. No provider credential is required for rules-only operation.
 
+## Release candidate
+
+A push to protected main builds a Worker bundle in GitHub Actions and tests that bundle in the simulated GitHub environment. The uploaded candidate includes the tested script, its SHA-256 checksum and its source commit. Download artifacts from a successful workflow run on main. Check the recorded revision against the run and run `sha256sum --check SHA256SUMS` before using the bundle. Hosted deployment is still operator-run.
+
 ## Recovery
 
 For an incident, redeploy with `REVIEW_MODE=disabled` or suspend the app installation at GitHub. Check current PRs and delete or correct stale pilot comments through GitHub. If a compatible Worker revision can be restored, record the rollback and bring the app back in shadow mode. A Worker rollback does not restore database state.
