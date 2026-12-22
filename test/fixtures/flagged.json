@@ -1,1 +1,14 @@
-[{ "path": ".github/workflows/ci.yml" }]
+{
+  "repository": "example/canary",
+  "pr": 17,
+  "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "draft": false,
+  "complete": true,
+  "existing": false,
+  "changes": [
+    {
+      "path": ".github/workflows/ci.yml"
+    }
+  ]
+}

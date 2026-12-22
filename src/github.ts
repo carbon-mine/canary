@@ -81,7 +81,7 @@ export type Pull = {
   head: { sha: string }; base: { sha: string; ref: string };
 };
 
-type File = { filename: string; previous_filename?: string };
+type File = { filename: string; previous_filename?: string; status?: string };
 type Comment = { id: number; body: string | null; user?: { type: string; login: string } };
 
 function sameRevision(a: Pull, b: Pull) {
@@ -93,7 +93,7 @@ async function listFiles(path: string, token: string) {
   const files: Change[] = [];
   for (let page = 1; page <= 30; page++) {
     const result = await github<File[]>(path + "/files?per_page=100&page=" + page, token);
-    files.push(...result.data.map(file => ({ path: file.filename, previousPath: file.previous_filename })));
+    files.push(...result.data.map(file => ({ path: file.filename, previousPath: file.previous_filename, status: file.status })));
     if (!result.next) return { files, truncated: false };
   }
   return { files, truncated: true };

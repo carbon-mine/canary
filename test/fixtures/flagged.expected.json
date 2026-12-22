@@ -1,0 +1,7 @@
+[
+  {
+    "id": "release",
+    "question": "Does this change which code or dependencies run in CI or production?",
+    "paths": [".github/workflows/ci.yml"]
+  }
+]

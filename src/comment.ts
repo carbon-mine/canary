@@ -28,8 +28,11 @@ export function renderComment(input: {
       lines.push("", "**" + finding.question + "**");
       for (const path of finding.paths.slice(0, 8)) {
         const url = "https://github.com/" + input.repository + "/compare/" + input.base + "..." + input.head;
-        const location = "https://github.com/" + input.repository + "/blob/" + input.head + "/" + encodePath(path);
-        lines.push("- " + safeCode(path) + " · [Changes](" + url + ") · [Current file, if present](" + location + ")");
+        const previous = finding.previousPaths?.includes(path);
+        const revision = previous ? input.base : input.head;
+        const label = previous ? "Base file, if present" : "Current file";
+        const location = "https://github.com/" + input.repository + "/blob/" + revision + "/" + encodePath(path);
+        lines.push("- " + safeCode(path) + " · [Changes](" + url + ") · [" + label + "](" + location + ")");
       }
       if (finding.paths.length > 8) lines.push("- " + (finding.paths.length - 8) + " more matching paths.");
     }
