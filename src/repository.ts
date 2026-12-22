@@ -116,19 +116,25 @@ export class RepositoryReview extends DurableObject<Env> {
           if (!current()) continue;
           this.sql.exec("DELETE FROM jobs WHERE pr=0 AND generation=?", job.generation);
         } else {
+          const started = Date.now();
           const result = await assessPull({ token, repository: scope.fullName, policy: scope.rules, number: job.pr, mode, slug: this.env.APP_SLUG,
             commentId: job.comment ?? undefined, current });
           if (!sameAccess()) return;
           if (result.commentId) this.sql.exec("UPDATE jobs SET comment=? WHERE pr=?", result.commentId, job.pr);
           if (result.retry) {
             this.sql.exec("UPDATE jobs SET due=? WHERE pr=? AND generation=?", Date.now() + DEBOUNCE_MS, job.pr, job.generation);
+            console.log(JSON.stringify({ event: "assessment_stale", repository: scope.fullName, pr: job.pr, mode }));
           } else if (result.closed) {
             this.sql.exec("DELETE FROM jobs WHERE pr=? AND generation=?", job.pr, job.generation);
           } else {
             this.sql.exec("UPDATE jobs SET due=NULL,reviewed=?,attempts=0 WHERE pr=? AND generation=?",
               Date.now(), job.pr, job.generation);
-            console.log(JSON.stringify({ event: "assessment", repository: scope.fullName, policyRevision: scope.policyRevision, pr: job.pr, head: result.head, mode,
-              rules: result.findings?.map(finding => finding.id), complete: result.complete }));
+            console.log(JSON.stringify({
+              event: "assessment", repository: scope.fullName, policyRevision: scope.policyRevision,
+              pr: job.pr, head: result.head, base: result.base, mode, draft: result.draft,
+              filesRead: result.filesRead, filesExpected: result.filesExpected, elapsedMs: Date.now() - started,
+              rules: result.findings?.map(finding => finding.id), complete: result.complete,
+            }));
           }
         }
       } catch (error) {

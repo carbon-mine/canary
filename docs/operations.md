@@ -17,7 +17,7 @@ Review the repository policy and record the approval before activating it. The [
 
 Run `npm run build` and `npm run policy:check -- path/to/repository-policies.json`. Set `REPOSITORY_POLICIES` in the Worker deployment configuration using the approved JSON. The v1 registry supports only disabled and shadow modes. An omitted mode is disabled, and an invalid registry leaves additional repositories inactive. Keep the JSON under 5 KB.
 
-Install the app only on selected repositories. For an approved repository, set its entry to shadow and deploy. Confirm a real assessment names the expected repository and policy revision. Shadow jobs request read-only tokens scoped to the one repository and produce logs. Disable an entry to stop its work while leaving the other repositories active. The existing canary installation keeps its original state key.
+Install the app only on selected repositories. For an approved repository, set its entry to shadow and deploy. Confirm a real assessment names the expected repository, head, base and policy revision. The assessment log records coverage counts and processing time. Draft records skip file reads. Stale assessments record a retry event. Compare logged revisions with the current PR before using the result. Shadow jobs request read-only tokens scoped to the one repository and produce logs. Disable an entry to stop its work while leaving the other repositories active. The existing canary installation keeps its original state key.
 
 ## Release candidate
 

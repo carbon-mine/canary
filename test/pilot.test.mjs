@@ -82,3 +82,23 @@ test("GitHub assessment suppresses stale writes and updates one app-owned commen
   assert.equal(writes, 1);
   assert.ok(fetch.mock.callCount() > 0);
 });
+
+test("shadow file pagination stops when the work is superseded", async (t) => {
+  const pr = { number: 42, state: "open", draft: false, changed_files: 2,
+    head: { sha: "a".repeat(40) }, base: { ref: "main", sha: "b".repeat(40) } };
+  const routes = [];
+  let current = true;
+  t.mock.method(globalThis, "fetch", async (url, request) => {
+    const path = new URL(url).pathname;
+    routes.push(path);
+    assert.equal(request.method, "GET");
+    if (path.endsWith("/pulls/42")) return Response.json(pr);
+    current = false;
+    return Response.json([{ filename: "example.md" }], { headers: { Link: '<https://example.com>; rel="next"' } });
+  });
+
+  const result = await assessPull({ repository: "carbon-mine/canary", policy: selfPolicy, token: "fixture",
+    number: 42, mode: "shadow", current: () => current });
+  assert.deepEqual(result, { retry: true });
+  assert.deepEqual(routes, ["/repos/carbon-mine/canary/pulls/42", "/repos/carbon-mine/canary/pulls/42/files"]);
+});
