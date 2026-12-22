@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "repositories": [
+    {
+      "fullName": "carbon-mine/example-panel",
+      "repositoryId": 19,
+      "installationId": 8,
+      "policyRevision": "dddddddddddddddddddddddddddddddddddddddd",
+      "mode": "disabled",
+      "rules": [
+        {
+          "id": "public-claims",
+          "question": "Does this change what we promise contributors?",
+          "paths": ["docs/**/setup.md"]
+        }
+      ]
+    }
+  ]
+}

@@ -11,6 +11,14 @@ The rules-only pilot accepts signed pull request and push events from the config
 
 The pilot example is [PR #5](https://github.com/carbon-mine/canary/pull/5). The production configuration defaults to shadow. A later deployment from the checked-in configuration returns the pilot to shadow. No provider credential is required for rules-only operation.
 
+## Add a repository for shadow evaluation
+
+Review the repository policy and record the approval before activating it. The [policy registry example](../test/fixtures/repository-policies.json) is synthetic. Use the immutable GitHub repository ID, its app installation ID and the reviewed policy commit in `policyRevision`. Keep the approved rules in the same registry entry. The revision is an operator-supplied reference for audit logs. The Worker evaluates the deployed rules.
+
+Run `npm run build` and `npm run policy:check -- path/to/repository-policies.json`. Set `REPOSITORY_POLICIES` in the Worker deployment configuration using the approved JSON. The v1 registry supports only disabled and shadow modes. An omitted mode is disabled, and an invalid registry leaves additional repositories inactive. Keep the JSON under 5 KB.
+
+Install the app only on selected repositories. For an approved repository, set its entry to shadow and deploy. Confirm a real assessment names the expected repository and policy revision. Shadow jobs request read-only tokens scoped to the one repository and produce logs. Disable an entry to stop its work while leaving the other repositories active. The existing canary installation keeps its original state key.
+
 ## Release candidate
 
 A push to protected main builds a Worker bundle in GitHub Actions and tests that bundle in the simulated GitHub environment. The uploaded candidate includes the tested script, its SHA-256 checksum and its source commit. Download artifacts from a successful workflow run on main. Check the recorded revision against the run and run `sha256sum --check SHA256SUMS` before using the bundle. Hosted deployment is still operator-run.

@@ -16,6 +16,7 @@ let paths = [{ filename: 'src/policy.ts' }];
 let comment;
 const writes = [];
 let pullReads = 0;
+let scopedReads = 0;
 const bundle = process.env.CANARY_WORKER_BUNDLE;
 const modulesRoot = bundle ? dirname(resolve(bundle)) : resolve('dist');
 const modules = bundle ? [basename(bundle)] :
@@ -29,14 +30,34 @@ const testWorker = new Miniflare(convertV4MiniflareOptions({ workers: [{ name: '
     APP_ID: '1', APP_SLUG: 'canary', APP_KEY: fixtureKey.export({format:'pem',type:'pkcs8'}),
     REPO_ID: '7', INSTALLATION_ID: '8', WEBHOOK_SECRET: secret, REVIEW_MODE: 'comments',
     DOGFOOD_PR: String(number),
+    REPOSITORY_POLICIES: JSON.stringify({ version: 1, repositories: [{
+      fullName: "carbon-mine/example-panel", repositoryId: 19, installationId: 8,
+      policyRevision: "d".repeat(40), mode: "shadow",
+      rules: [{ id: "documentation", paths: ["docs/**"], question: "Does this change published instructions?" }],
+    }] }),
   },
   async outboundService(req) {
     const { pathname, hostname } = new URL(req.url);
     assert.equal(hostname, 'api.github.com');
     if (pathname.endsWith('/access_tokens')) {
       assert.equal(req.headers.get('authorization')?.split('.').length,3);
-      assert.deepEqual(await req.json(), {repository_ids:[7]});
+      const body = await req.json();
+      if (body.repository_ids[0] === 19) {
+        assert.deepEqual(body, {repository_ids:[19],permissions:{pull_requests:"read"}});
+        return Response.json({ token: "test-shadow-token" });
+      }
+      assert.deepEqual(body, {repository_ids:[7],permissions:{pull_requests:"write"}});
       return Response.json({token:'test-installation-token'});
+    }
+    if (pathname.startsWith("/repos/carbon-mine/example-panel/")) {
+      assert.equal(req.headers.get("authorization"), "Bearer test-shadow-token");
+      assert.equal(req.method, "GET");
+      if (pathname.endsWith("/pulls/" + number)) {
+        scopedReads++;
+        return Response.json({ ...pull, head: { sha: "e".repeat(40) } });
+      }
+      if (pathname.endsWith("/files")) return Response.json([{ filename: "docs/example.md" }]);
+      throw new Error("Unexpected shadow call " + pathname);
     }
     assert.equal(req.headers.get('authorization'), 'Bearer test-installation-token');
     if (pathname.endsWith('/pulls/' + number)) { pullReads++; return Response.json(pull); }
@@ -74,8 +95,13 @@ test('the Worker authenticates, deduplicates and updates one advisory', { timeou
   try {
     assert.equal((await send(1,delivery,false)).status,401);
     assert.equal((await send(2,{...delivery,installation:{id:42}})).status,204);
-    assert.equal((await send(3)).status,202);
-    await until(() => writes.length === 1, 'The alarm should create one canary comment');
+    const differentRepository = { ...delivery, repository: { id: 19, full_name: "carbon-mine/example-panel" } };
+    // An identical delivery/PR number in a different repository must not share the first object's state.
+    const [selfDelivery, shadowDelivery] = await Promise.all([send(3), send(3, differentRepository)]);
+    assert.equal(selfDelivery.status, 202);
+    assert.equal(shadowDelivery.status, 202);
+    await until(() => writes.length === 1 && scopedReads === 2,
+      'The alarms should create one canary comment and assess the other repository in shadow');
     assert.match(comment.body,/Owner review suggested/);
     const afterFirst = pullReads;
     assert.equal((await send(3)).status,202);

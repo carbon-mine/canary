@@ -1,0 +1,108 @@
+import { selfPolicy, type Rule } from "./policy.js";
+
+export type RepositoryScope = {
+  repositoryId: number;
+  installationId: number;
+  fullName: string;
+  stateKey: string;
+  policyRevision: string;
+  rules: readonly Rule[];
+  commentPr?: number;
+};
+
+type Config = {
+  REPO_ID?: string;
+  INSTALLATION_ID?: string;
+  REVIEW_MODE?: string;
+  DOGFOOD_PR?: string;
+  REPOSITORY_POLICIES?: string;
+};
+
+function positiveId(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+
+function object(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value) ?
+    value as Record<string, unknown> : {};
+}
+
+function rulesAt(value: unknown, field: string): Rule[] {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 64) throw new Error(field);
+  const used = new Set<string>();
+  return value.map((raw, index) => {
+    const rule = object(raw);
+    const key = field + "[" + index + "]";
+    if (typeof rule.id !== "string" || !/^[a-z][a-z\d-]{0,63}$/.test(rule.id) || used.has(rule.id)) {
+      throw new Error(key + ".id");
+    }
+    used.add(rule.id);
+    if (typeof rule.question !== "string" || !rule.question.trim() || rule.question.length > 300 ||
+        /[\p{C}]/u.test(rule.question)) throw new Error(key + ".question");
+    if (!Array.isArray(rule.paths) || !rule.paths.length || rule.paths.length > 64 ||
+        !rule.paths.every((path: unknown) => typeof path === "string" && path.length <= 256 &&
+          !/[\p{C}]/u.test(path) && path.split("/").every(segment => segment &&
+            segment !== "." && segment !== ".." && !segment.replaceAll("\\*", "").includes("\\")))) {
+      throw new Error(key + ".paths");
+    }
+    return { id: rule.id, question: rule.question, paths: rule.paths as string[] };
+  });
+}
+
+/** Additional repositories are opt-in, Carbon Mine only, and always read-only. */
+export function parseRepositoryPolicies(raw: string, reservedRepoId?: number): RepositoryScope[] {
+  if (new TextEncoder().encode(raw).byteLength > 5000) throw new Error("REPOSITORY_POLICIES length");
+  let document;
+  try { document = object(JSON.parse(raw)); } catch { throw new Error("REPOSITORY_POLICIES JSON"); }
+  if (document.version !== 1) throw new Error("REPOSITORY_POLICIES.version");
+  if (!Array.isArray(document.repositories) || document.repositories.length > 20) {
+    throw new Error("REPOSITORY_POLICIES.repositories");
+  }
+  const ids = new Set(reservedRepoId === undefined ? [] : [reservedRepoId]);
+  const names = new Set(["carbon-mine/canary"]);
+  const active: RepositoryScope[] = [];
+  for (const [index, rawEntry] of document.repositories.entries()) {
+    const entry = object(rawEntry);
+    const field = "REPOSITORY_POLICIES.repositories[" + index + "]";
+    const { repositoryId, installationId, fullName, policyRevision, mode } = entry;
+    if (!positiveId(repositoryId) || ids.has(repositoryId)) throw new Error(field + ".repositoryId");
+    ids.add(repositoryId);
+    if (!positiveId(installationId)) throw new Error(field + ".installationId");
+    if (typeof fullName !== "string" || !/^carbon-mine\/[a-z0-9_-][a-z0-9_.-]*$/.test(fullName) ||
+        names.has(fullName)) throw new Error(field + ".fullName");
+    names.add(fullName);
+    if (typeof policyRevision !== "string" || policyRevision.length !== 40 || !/^[a-f\d]{40}$/.test(policyRevision)) {
+      throw new Error(field + ".policyRevision");
+    }
+    if (mode !== undefined && mode !== "disabled" && mode !== "shadow") throw new Error(field + ".mode");
+    const rules = rulesAt(entry.rules, field + ".rules");
+    if (mode === "shadow") {
+      active.push({ repositoryId, installationId, fullName, policyRevision, rules,
+        stateKey: installationId + ":" + repositoryId });
+    }
+  }
+  return active;
+}
+
+export function activeRepositories(env: Config): RepositoryScope[] {
+  if (env.REVIEW_MODE === "disabled") return [];
+  const repositoryId = Number(env.REPO_ID);
+  const installationId = Number(env.INSTALLATION_ID);
+  const commentPr = Number(env.DOGFOOD_PR);
+  const scopes: RepositoryScope[] = [];
+  if (positiveId(repositoryId) && positiveId(installationId)) {
+    // Keep the established namespace key so existing canary comment identities survive the upgrade.
+    scopes.push({ repositoryId, installationId, fullName: "carbon-mine/canary", stateKey: String(repositoryId),
+      policyRevision: "deployed-self-policy", rules: selfPolicy,
+      commentPr: env.REVIEW_MODE === "comments" && positiveId(commentPr) ? commentPr : undefined });
+  }
+  if (env.REPOSITORY_POLICIES) {
+    try {
+      scopes.push(...parseRepositoryPolicies(env.REPOSITORY_POLICIES, positiveId(repositoryId) ? repositoryId : undefined));
+    } catch (error) {
+      console.error(JSON.stringify({ event: "invalid_repository_policy",
+        field: error instanceof Error ? error.message : "REPOSITORY_POLICIES" }));
+    }
+  }
+  return scopes;
+}

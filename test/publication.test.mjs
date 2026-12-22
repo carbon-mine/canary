@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { selfPolicy } from "../dist/policy.js";
 import { assessPull } from "../dist/github.js";
 
 const issue = "https://api.github.com/repos/carbon-mine/canary/issues/42";
@@ -7,7 +8,7 @@ const snapshot = {
   number: 42, state: "open", draft: false, changed_files: 1,
   head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40), ref: "main" },
 };
-const input = { token: "fixture", number: 42, mode: "comments", slug: "canary", current: () => true };
+const input = { repository: "carbon-mine/canary", policy: selfPolicy, token: "fixture", number: 42, mode: "comments", slug: "canary", current: () => true };
 
 function simulate(t, scenario) {
   let pr = snapshot;

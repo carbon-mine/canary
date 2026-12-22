@@ -1,4 +1,4 @@
-import { evaluate, type Change } from "./policy.js";
+import { evaluate, type Change, type Rule } from "./policy.js";
 import { marker, renderComment } from "./comment.js";
 
 export type Credentials = {
@@ -67,15 +67,15 @@ export async function github<T>(
   return { data: await response.json<T>(), next: response.headers.get("link")?.includes('rel="next"') ?? false };
 }
 
-export async function installationToken(env: Credentials, installation: number, repoId: number) {
+export async function installationToken(env: Credentials, installation: number, repoId: number,
+  access: "read" | "write") {
   if (!env.APP_ID || !env.APP_KEY) throw new Error("GitHub App credentials are unset");
   const jwt = await appJwt(env.APP_ID, env.APP_KEY);
   const { data } = await github<{ token: string }>("/app/installations/" + installation + "/access_tokens",
-    jwt, "POST", { repository_ids: [repoId] });
+    jwt, "POST", { repository_ids: [repoId], permissions: { pull_requests: access } });
   return data.token;
 }
 
-export const repoPath = "/repos/carbon-mine/canary";
 export type Pull = {
   number: number; state: string; draft: boolean; changed_files: number;
   head: { sha: string }; base: { sha: string; ref: string };
@@ -102,7 +102,7 @@ async function listFiles(path: string, token: string) {
   return { files, truncated: true };
 }
 
-async function findComment(path: string, token: string, slug: string, knownId?: number) {
+async function findComment(repoPath: string, path: string, token: string, slug: string, knownId?: number) {
   const expectedIssue = "https://api.github.com" + path.replace(/\/comments$/, "");
   const owned = (comment: Comment) => comment.issue_url === expectedIssue && comment.user?.type === "Bot" &&
     comment.user.login.toLowerCase() === slug.toLowerCase() + "[bot]" && comment.body?.startsWith(marker);
@@ -126,25 +126,27 @@ async function findComment(path: string, token: string, slug: string, knownId?: 
 }
 
 export async function assessPull(input: {
+  repository: string; policy: readonly Rule[];
   token: string; number: number; mode: "comments" | "shadow"; slug?: string; commentId?: number;
   current: () => boolean;
 }) {
-  const { token, number } = input;
+  const { token, number, repository } = input;
+  const repoPath = "/repos/" + repository;
   const path = repoPath + "/pulls/" + number;
   const comments = repoPath + "/issues/" + number + "/comments";
   const { data: pr } = await github<Pull>(path, token);
   if (pr.state !== "open") return { closed: true, findings: [], complete: true };
   const { files, truncated } = pr.draft ? { files: [], truncated: false } : await listFiles(path, token);
-  const findings = evaluate(files);
+  const findings = evaluate(files, input.policy);
   const complete = !truncated && new Set(files.map(file => file.path)).size === pr.changed_files;
   let commentId = input.commentId;
   const comment = input.mode === "comments" && input.slug
-    ? await findComment(comments, token, input.slug, commentId)
+    ? await findComment(repoPath, comments, token, input.slug, commentId)
     : undefined;
   const { data: current } = await github<Pull>(path, token);
   if (!sameRevision(pr, current) || !input.current()) return { retry: true };
   if (input.mode === "comments" && input.slug && comment !== null) {
-    const body = renderComment({ repository: "carbon-mine/canary", pr: number, head: pr.head.sha,
+    const body = renderComment({ repository, pr: number, head: pr.head.sha,
       base: pr.base.sha, findings, complete, draft: pr.draft }, Boolean(comment));
     if (body && body !== comment?.body) {
       const target = comment ? repoPath + "/issues/comments/" + comment.id : comments;
