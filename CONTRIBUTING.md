@@ -12,7 +12,9 @@ npm run verify
 npm run replay -- test/fixtures/flagged.json
 ```
 
-The offline suite uses fictional pull requests and mocked GitHub responses.
+The offline suite uses fictional pull requests and mocked GitHub responses. Run the replay command with `--format markdown` after the fixture path to see the advisory that would be posted. An empty Markdown result means the pull request stays quiet. Review changes to the expected fixture files alongside changes to the rules.
+
+Path matching is case-sensitive. A single `*` matches within a path segment and `**` as an entire segment matches across directories. For example, `docs/**/policy.yml` matches `docs/policy.yml` and nested policy files. Write `\*` to match a literal star. Renames are evaluated at both paths, and removed files are linked on the base side.
 
 ## Open a pull request
 
