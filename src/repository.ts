@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
-import { assessPull, github, GitHubError, installationToken, repoPath } from "./github.js";
-import { pilotScope, type Env } from "./worker.js";
+import { assessPull, github, GitHubError, installationToken } from "./github.js";
+import { activeRepositories } from "./scope.js";
+import type { Env } from "./worker.js";
 
 type Job = { pr: number; generation: number; due: number; attempts: number; comment: number | null };
 const DEBOUNCE_MS = 4000;
@@ -39,7 +40,8 @@ export class RepositoryReview extends DurableObject<Env> {
     if (armed === null || armed > next) await this.ctx.storage.setAlarm(Math.max(Date.now() + 100, next));
   }
 
-  private async reconcile(token: string) {
+  private async reconcile(repository: string, token: string) {
+    const repoPath = "/repos/" + repository;
     const open = new Set<number>();
     for (let page = 1; page <= 10; page++) {
       const result = await github<{ number: number }[]>(repoPath + "/pulls?state=open&per_page=100&page=" + page, token);
@@ -57,22 +59,25 @@ export class RepositoryReview extends DurableObject<Env> {
   }
 
   async alarm() {
-    const scope = pilotScope(this.env);
-    if (!scope || this.env.REVIEW_MODE === "disabled") return;
+    const scope = activeRepositories(this.env).find(candidate =>
+      this.ctx.id.equals(this.env.REPOSITORY.idFromName(candidate.stateKey)));
+    if (!scope) return;
     const batch = this.sql.exec<Job>("SELECT * FROM jobs WHERE due <= ? ORDER BY due LIMIT 3", Date.now()).toArray();
-    let token: string | undefined;
+    const tokens: Partial<Record<"read" | "write", string>> = {};
     for (const job of batch) {
       const current = () => this.sql.exec<{ generation: number }>(
         "SELECT generation FROM jobs WHERE pr = ?", job.pr).toArray()[0]?.generation === job.generation;
       if (!current()) continue;
       try {
-        token ??= await installationToken(this.env, scope.installation, scope.repo);
+        const mode = job.pr === scope.commentPr ? "comments" : "shadow";
+        const access = mode === "comments" ? "write" : "read";
+        const token = tokens[access] ??= await installationToken(this.env,
+          scope.installationId, scope.repositoryId, access);
         if (job.pr === 0) {
-          await this.reconcile(token);
+          await this.reconcile(scope.fullName, token);
           this.sql.exec("DELETE FROM jobs WHERE pr=0 AND generation=?", job.generation);
         } else {
-          const mode = this.env.REVIEW_MODE === "comments" && String(job.pr) === this.env.DOGFOOD_PR ? "comments" : "shadow";
-          const result = await assessPull({ token, number: job.pr, mode, slug: this.env.APP_SLUG,
+          const result = await assessPull({ token, repository: scope.fullName, policy: scope.rules, number: job.pr, mode, slug: this.env.APP_SLUG,
             commentId: job.comment ?? undefined, current });
           if (result.commentId) this.sql.exec("UPDATE jobs SET comment=? WHERE pr=?", result.commentId, job.pr);
           if (result.retry) {
@@ -82,7 +87,7 @@ export class RepositoryReview extends DurableObject<Env> {
           } else {
             this.sql.exec("UPDATE jobs SET due=NULL,reviewed=?,attempts=0 WHERE pr=? AND generation=?",
               Date.now(), job.pr, job.generation);
-            console.log(JSON.stringify({ event: "assessment", pr: job.pr, head: result.head, mode,
+            console.log(JSON.stringify({ event: "assessment", repository: scope.fullName, policyRevision: scope.policyRevision, pr: job.pr, head: result.head, mode,
               rules: result.findings?.map(finding => finding.id), complete: result.complete }));
           }
         }
@@ -91,7 +96,7 @@ export class RepositoryReview extends DurableObject<Env> {
           error instanceof GitHubError ? (error.retryAfterSeconds ?? 0) * 1000 : 0);
         this.sql.exec("UPDATE jobs SET due=?,attempts=attempts+1 WHERE pr=? AND generation=?",
           Date.now() + delay, job.pr, job.generation);
-        console.error(JSON.stringify({ event: "assessment_retry", pr: job.pr,
+        console.error(JSON.stringify({ event: "assessment_retry", repository: scope.fullName, pr: job.pr,
           status: error instanceof GitHubError ? error.status : undefined,
           endpoint: error instanceof GitHubError ? error.endpoint : undefined,
           category: error instanceof GitHubError ? error.category : undefined,

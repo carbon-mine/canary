@@ -1,5 +1,6 @@
 import type { RepositoryReview } from "./repository.js";
 import type { Credentials } from "./github.js";
+import { activeRepositories } from "./scope.js";
 import { deliveryTarget, validSignature } from "./webhook.js";
 export { RepositoryReview } from "./repository.js";
 
@@ -11,14 +12,8 @@ export type Env = Credentials & {
   REVIEW_MODE?: string;
   // When set, canary publishes only on this designated dogfood PR.
   DOGFOOD_PR?: string;
+  REPOSITORY_POLICIES?: string;
 };
-
-export function pilotScope(env: Env) {
-  const repo = Number(env.REPO_ID);
-  const installation = Number(env.INSTALLATION_ID);
-  if (!Number.isSafeInteger(repo) || repo <= 0 || !Number.isSafeInteger(installation) || installation <= 0) return;
-  return { repo, installation };
-}
 
 const MAX_BYTES = 1024 * 1024;
 
@@ -53,22 +48,22 @@ export default {
     }
     const event = request.headers.get("x-github-event") ?? "";
     if (event === "ping") return new Response(null, { status: 204 });
-    const scope = pilotScope(env);
-    if (!scope || env.REVIEW_MODE === "disabled") return new Response(null, { status: 204 });
     const delivery = request.headers.get("x-github-delivery");
     if (!delivery || !/^[0-9a-f-]{36}$/i.test(delivery)) return new Response("Invalid delivery ID", { status: 400 });
     if (event !== "pull_request" && event !== "push") return new Response(null, { status: 204 });
     let payload;
     try { payload = JSON.parse(new TextDecoder().decode(bytes)); }
     catch { return new Response("Invalid JSON", { status: 400 }); }
-    const target = deliveryTarget(event, payload, scope.repo, scope.installation);
-    if (!target) return new Response(null, { status: 204 });
-    const stub = env.REPOSITORY.getByName(String(scope.repo));
-    await stub.schedule(delivery, target.pr ?? 0);
-    return new Response(null, { status: 202 });
+    for (const scope of activeRepositories(env)) {
+      const target = deliveryTarget(event, payload, scope);
+      if (!target) continue;
+      await env.REPOSITORY.getByName(scope.stateKey).schedule(delivery, target.pr ?? 0);
+      return new Response(null, { status: 202 });
+    }
+    return new Response(null, { status: 204 });
   },
   async scheduled(_event, env) {
-    const scope = pilotScope(env);
-    if (scope && env.REVIEW_MODE !== "disabled") await env.REPOSITORY.getByName(String(scope.repo)).schedule(null, 0);
+    await Promise.all(activeRepositories(env).map(scope =>
+      env.REPOSITORY.getByName(scope.stateKey).schedule(null, 0)));
   },
 } satisfies ExportedHandler<Env>;

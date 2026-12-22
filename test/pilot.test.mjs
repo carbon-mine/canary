@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { evaluate } from "../dist/policy.js";
+import { evaluate, selfPolicy } from "../dist/policy.js";
 import { marker, renderComment } from "../dist/comment.js";
 import { deliveryTarget, validSignature } from "../dist/webhook.js";
 import { assessPull } from "../dist/github.js";
@@ -40,10 +40,11 @@ test("webhook verification fails on a changed payload and unknown scope", async 
   assert.equal(await validSignature(new TextEncoder().encode(text + " "), secret, sig), false);
   const payload = { installation: { id: 12 }, repository: { id: 34, full_name: "carbon-mine/canary" },
     action: "synchronize", number: 42 };
-  assert.deepEqual(deliveryTarget("pull_request", payload, 34, 12), { pr: 42 });
-  assert.equal(deliveryTarget("pull_request", payload, 34, 13), undefined);
-  assert.equal(deliveryTarget("issue_comment", payload, 34, 12), undefined);
-  assert.equal(deliveryTarget("pull_request", null, 34, 12), undefined);
+  const scope = { repositoryId: 34, installationId: 12, fullName: "carbon-mine/canary" };
+  assert.deepEqual(deliveryTarget("pull_request", payload, scope), { pr: 42 });
+  assert.equal(deliveryTarget("pull_request", payload, { ...scope, installationId: 13 }), undefined);
+  assert.equal(deliveryTarget("issue_comment", payload, scope), undefined);
+  assert.equal(deliveryTarget("pull_request", null, scope), undefined);
 });
 
 test("GitHub assessment suppresses stale writes and updates one app-owned comment", async (t) => {
@@ -72,7 +73,7 @@ test("GitHub assessment suppresses stale writes and updates one app-owned commen
     ]);
     throw new Error("Unexpected call to " + u.pathname);
   });
-  const input = { token: "fixture", number: 42, mode: "comments", slug: "canary", current: () => true };
+  const input = { repository: "carbon-mine/canary", policy: selfPolicy, token: "fixture", number: 42, mode: "comments", slug: "canary", current: () => true };
   assert.deepEqual(await assessPull(input), { retry: true });
   assert.equal(writes, 0);
   advanced = false;

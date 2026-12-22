@@ -1,0 +1,48 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { activeRepositories, parseRepositoryPolicies } from "../dist/scope.js";
+import { deliveryTarget } from "../dist/webhook.js";
+
+const entry = {
+  fullName: "carbon-mine/example-panel", repositoryId: 19, installationId: 8,
+  policyRevision: "b".repeat(40), mode: "shadow",
+  rules: [{ id: "public-claims", paths: ["docs/**"], question: "Does this change a public promise?" }],
+};
+const registry = (...repositories) => JSON.stringify({ version: 1, repositories });
+
+test("a consistent roster preserves canary state and sends other repositories to shadow only", () => {
+  const env = { REPO_ID: "7", INSTALLATION_ID: "8", REVIEW_MODE: "comments", DOGFOOD_PR: "17",
+    REPOSITORY_POLICIES: registry(entry, { ...entry, fullName: "carbon-mine/disabled", repositoryId: 29, mode: undefined }) };
+  const [canary, added] = activeRepositories(env);
+  assert.deepEqual([canary.stateKey, canary.commentPr], ["7", 17]);
+  assert.deepEqual([added.stateKey, added.commentPr, added.rules], ["8:19", undefined, entry.rules]);
+  assert.equal(activeRepositories({ ...env, REVIEW_MODE: "disabled" }).length, 0);
+});
+
+test("the registry rejects scope changes outside its schema", () => {
+  for (const [bad, field] of [
+    [{ fullName: "other/example-panel" }, "fullName"],
+    [{ fullName: "carbon-mine/canary" }, "fullName"],
+    [{ repositoryId: 7 }, "repositoryId"],
+    [{ policyRevision: "main" }, "policyRevision"],
+    [{ mode: "comments" }, "mode"],
+    [{ rules: [{ ...entry.rules[0], paths: ["../outside"] }] }, "paths"],
+    [{ rules: [entry.rules[0], entry.rules[0]] }, ".id"],
+  ]) {
+    assert.throws(() => parseRepositoryPolicies(registry({ ...entry, ...bad }), 7),
+      error => error.message.includes(field));
+  }
+  assert.throws(() => parseRepositoryPolicies(registry(entry, entry)), /repositoryId/);
+});
+
+test("delivery routing requires the enrolled installation, repository id and name", () => {
+  const [scope] = parseRepositoryPolicies(registry(entry));
+  const envelope = {
+    action: "opened", number: 17, repository: { id: 19, full_name: entry.fullName },
+    installation: { id: 8 },
+  };
+  assert.deepEqual(deliveryTarget("pull_request", envelope, scope), { pr: 17 });
+  assert.equal(deliveryTarget("pull_request", { ...envelope, installation: { id: 9 } }, scope), undefined);
+  assert.equal(deliveryTarget("pull_request", { ...envelope, repository: { id: 7, full_name: entry.fullName } }, scope), undefined);
+  assert.equal(deliveryTarget("pull_request", { ...envelope, repository: { id: 19, full_name: "carbon-mine/canary" } }, scope), undefined);
+});

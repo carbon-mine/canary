@@ -1,3 +1,5 @@
+import type { RepositoryScope } from "./scope.js";
+
 const actions = new Set(["opened", "synchronize", "reopened", "edited", "ready_for_review", "converted_to_draft", "closed"]);
 
 export async function validSignature(body: Uint8Array<ArrayBuffer>, secret: string, header: string | null) {
@@ -14,9 +16,11 @@ type Envelope = {
   repository?: { id: number; full_name: string };
 };
 
-export function deliveryTarget(event: string, payload: Envelope, repoId: number, installation: number) {
-  if (payload?.installation?.id !== installation || payload?.repository?.id !== repoId ||
-    payload.repository.full_name !== "carbon-mine/canary") return;
+export function deliveryTarget(event: string, payload: Envelope,
+  scope: Pick<RepositoryScope, "repositoryId" | "installationId" | "fullName">) {
+  if (payload?.installation?.id !== scope.installationId || payload?.repository?.id !== scope.repositoryId ||
+    typeof payload.repository.full_name !== "string" ||
+    payload.repository.full_name.toLowerCase() !== scope.fullName) return;
   if (event === "push") return { reconcile: true } as const;
   if (event !== "pull_request" || !payload.action || !actions.has(payload.action)) return;
   const pr = payload.number;
