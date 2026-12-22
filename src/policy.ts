@@ -28,3 +28,5 @@ export function evaluate(changes: readonly Change[], policy = selfPolicy): Findi
     return paths.length ? [{ id: rule.id, question: rule.question, paths }] : [];
   });
 }
+
+/* Dogfood fixture: a policy-file change should request owner judgment. */
