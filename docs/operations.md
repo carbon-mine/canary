@@ -1,0 +1,18 @@
+# Operating canary
+
+The rules-only pilot accepts signed pull request and push events from the configured installation of the canary repository. Shadow mode writes assessment metadata to Worker logs. Comments mode can publish on one designated pilot pull request. Native GitHub protections and CI are independent.
+
+## Deployment
+
+1. Run `npm ci` and `npm run verify` from a clean checkout. Deploy staging with `npm exec wrangler deploy -- --env staging`. Check `/health` and confirm unsigned deliveries are rejected when the webhook secret is configured.
+2. Configure the GitHub App to send JSON to `/github/webhook` on the deployed Worker. Select only the canary repository. It needs pull request read access, issue comment write access for the live trial, and pull request and push events.
+3. Use the runtime secret store for `APP_KEY` (unencrypted PKCS#8 PEM) and `WEBHOOK_SECRET`. Configure `APP_ID`, `APP_SLUG`, `REPO_ID` and `INSTALLATION_ID`. Record which installation owns the pilot. Keep the app off branch-protection bypass lists.
+4. Verify a real pull request delivery in shadow mode. Run the sensitive and routine fixture cases. For the designated test PR only, deploy with `REVIEW_MODE=comments` and `DOGFOOD_PR` set to its number. Verify the app author, then push an ordinary-only change and check that the same comment is updated.
+
+The production configuration defaults to shadow. A later deployment from the checked-in configuration returns the pilot to shadow. No provider credential is required for rules-only operation.
+
+## Recovery
+
+For an incident, redeploy with `REVIEW_MODE=disabled` or suspend the app installation at GitHub. Check current PRs and delete or correct stale pilot comments through GitHub. If a compatible Worker revision can be restored, record the rollback and bring the app back in shadow mode. A Worker rollback does not restore database state.
+
+The repository object reconciles open pull requests every 30 minutes. API failures trigger bounded retries. Closed pull requests retire their work. The pilot stores delivery IDs, jobs and app comment IDs, without storing diffs or access tokens.

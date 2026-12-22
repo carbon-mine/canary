@@ -4,7 +4,7 @@
 
 canary is a pull request assistant for [Carbon Mine](https://github.com/carbon-mine). Its job is to help contributors spot changes that need a project owner's judgment.
 
-**Project status** — Early development. This repository contains the contributor guides and repository checks. The GitHub App is not running yet.
+**Project status** — Rules-only pilot for the canary repository. The hosted app is intended for Carbon Mine repositories that are individually enabled.
 
 ## What canary will do
 
@@ -21,4 +21,4 @@ canary will update the same comment as the pull request changes. Routine changes
 
 ## Working on canary
 
-Start with the [contribution guide](CONTRIBUTING.md). For sensitive reports, follow the [security policy](SECURITY.md).
+Run `npm ci` and `npm run verify` on Node.js 22 or later. Then try `npm run replay -- test/fixtures/flagged.json` and `npm run replay -- test/fixtures/quiet.json`. Replay works offline. See the [operator guide](docs/operations.md) for setup and the [contribution guide](CONTRIBUTING.md) for changes. For sensitive reports, follow the [security policy](SECURITY.md).

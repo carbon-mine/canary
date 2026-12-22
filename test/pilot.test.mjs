@@ -1,0 +1,83 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
+import { evaluate } from "../dist/policy.js";
+import { marker, renderComment } from "../dist/comment.js";
+import { deliveryTarget, validSignature } from "../dist/webhook.js";
+import { assessPull } from "../dist/github.js";
+
+const commentArgs = {
+  repository: "carbon-mine/canary", pr: 1, head: "a".repeat(40),
+  base: "b".repeat(40), draft: false, complete: true,
+};
+
+test("policy matches either path of a rename and deduplicates paths", () => {
+  const findings = evaluate([
+    { path: "notes/ci.yml", previousPath: ".github/workflows/ci.yml" },
+    { path: ".github/workflows/ci.yml" },
+    { path: ".github/workflows-archive/ci.yml" },
+  ]);
+  assert.deepEqual(findings.map(f => [f.id, f.paths]), [["release", [".github/workflows/ci.yml"]]]);
+  assert.deepEqual(evaluate([{ path: "README.md" }]), []);
+});
+
+test("comment states and filenames cannot inject a mention or HTML", () => {
+  assert.equal(renderComment({ ...commentArgs, findings: [] }, false), undefined);
+  assert.match(renderComment({ ...commentArgs, findings: [] }, true), /Earlier flag cleared/);
+  assert.match(renderComment({ ...commentArgs, findings: [], complete: false }, true), /Assessment incomplete/);
+  assert.match(renderComment({ ...commentArgs, findings: [], draft: true }, true), /paused for draft/);
+  const body = renderComment({ ...commentArgs, findings:
+    evaluate([{ path: ".github/workflows/<a>@team.yml" }]) }, false);
+  assert.ok(body.startsWith(marker));
+  assert.doesNotMatch(body, /<a>|@team/);
+});
+
+test("webhook verification fails on a changed payload and unknown scope", async () => {
+  const text = '{"example":true}';
+  const secret = "test fixture";
+  const sig = "sha256=" + createHmac("sha256", secret).update(text).digest("hex");
+  assert.equal(await validSignature(new TextEncoder().encode(text), secret, sig), true);
+  assert.equal(await validSignature(new TextEncoder().encode(text + " "), secret, sig), false);
+  const payload = { installation: { id: 12 }, repository: { id: 34, full_name: "carbon-mine/canary" },
+    action: "synchronize", number: 42 };
+  assert.deepEqual(deliveryTarget("pull_request", payload, 34, 12), { pr: 42 });
+  assert.equal(deliveryTarget("pull_request", payload, 34, 13), undefined);
+  assert.equal(deliveryTarget("issue_comment", payload, 34, 12), undefined);
+  assert.equal(deliveryTarget("pull_request", null, 34, 12), undefined);
+});
+
+test("GitHub assessment suppresses stale writes and updates one app-owned comment", async (t) => {
+  const pr = { number: 42, state: "open", draft: false, changed_files: 1,
+    head: { sha: "a".repeat(40) }, base: { ref: "main", sha: "b".repeat(40) } };
+  let pullReads = 0;
+  let advanced = true;
+  let appComment;
+  let writes = 0;
+  const fetch = t.mock.method(globalThis, "fetch", async (url, request) => {
+    const u = new URL(url);
+    if (request.method === "POST" || request.method === "PATCH") {
+      writes++;
+      appComment = { id: 4, user: { login: "canary[bot]", type: "Bot" },
+        body: JSON.parse(request.body).body };
+      return Response.json(appComment);
+    }
+    if (u.pathname.endsWith("/pulls/42")) {
+      pullReads++;
+      return Response.json(advanced && pullReads === 2 ? { ...pr, draft: true } : pr);
+    }
+    if (u.pathname.endsWith("/files")) return Response.json([{ filename: ".github/workflows/ci.yml" }]);
+    if (u.pathname.endsWith("/issues/42/comments")) return Response.json([
+      { id: 5, user: { login: "contributor", type: "User" }, body: marker },
+      ...(appComment ? [appComment] : []),
+    ]);
+    throw new Error("Unexpected call to " + u.pathname);
+  });
+  const input = { token: "fixture", number: 42, mode: "comments", slug: "canary", current: () => true };
+  assert.deepEqual(await assessPull(input), { retry: true });
+  assert.equal(writes, 0);
+  advanced = false;
+  assert.equal((await assessPull(input)).commentId, 4);
+  assert.equal((await assessPull(input)).commentId, 4);
+  assert.equal(writes, 1);
+  assert.ok(fetch.mock.callCount() > 0);
+});
