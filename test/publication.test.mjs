@@ -61,3 +61,15 @@ test("a stored comment ID from a different PR cannot be edited", async t => {
   await assessPull({ ...input, commentId: 123 });
   assert.deepEqual(writes, []);
 });
+
+test("a renamed publisher retains its existing sticky comment through the GitHub App ID", async t => {
+  const { writes, comment } = simulate(t, "rename");
+  await assessPull(input);
+  comment().user.login = "canary-pr[bot]";
+  comment().performed_via_github_app = { id: 42 };
+  assert.equal((await assessPull({ ...input, appId: "42" })).commentId, 123);
+  assert.deepEqual(writes, ["POST"]);
+  const wrongApp = await assessPull({ ...input, slug: "canary-pr", appId: "43", commentId: 123 });
+  assert.equal(wrongApp.commentId, 123);
+  assert.deepEqual(writes, ["POST"]);
+});

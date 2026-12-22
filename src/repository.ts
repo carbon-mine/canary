@@ -125,8 +125,11 @@ export class RepositoryReview extends DurableObject<Env> {
           this.sql.exec("DELETE FROM jobs WHERE pr=0 AND generation=?", job.generation);
         } else {
           const started = Date.now();
-          const result = await assessPull({ token, repository: scope.fullName, policy: scope.rules, number: job.pr, mode, slug: publisher?.APP_SLUG ?? this.env.APP_SLUG,
-            commentId: job.comment ?? undefined, current });
+          const result = await assessPull({
+            token, repository: scope.fullName, policy: scope.rules, number: job.pr, mode,
+            slug: publisher?.APP_SLUG ?? this.env.APP_SLUG, appId: publisher?.APP_ID ?? this.env.APP_ID,
+            commentId: job.comment ?? undefined, current,
+          });
           if (!sameAccess()) return;
           if (result.commentId) this.sql.exec("UPDATE jobs SET comment=? WHERE pr=?", result.commentId, job.pr);
           if (result.retry) {
