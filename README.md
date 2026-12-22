@@ -22,3 +22,5 @@ canary will update the same comment as the pull request changes. Routine changes
 ## Working on canary
 
 Run `npm ci` and `npm run verify` on Node.js 22 or later. Then try `npm run replay -- test/fixtures/flagged.json` and `npm run replay -- test/fixtures/quiet.json`. Replay works offline. See the [operator guide](docs/operations.md) for setup and the [contribution guide](CONTRIBUTING.md) for changes. For sensitive reports, follow the [security policy](SECURITY.md).
+
+<!-- Documentation-only dogfood fixture. -->
