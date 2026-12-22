@@ -25,13 +25,3 @@ jobs:
         run: node scripts/check-repository.mjs
       - name: Check whitespace in the latest change
         run: git diff-tree --root --check -r -m HEAD
-
-  legacy-gate:
-    name: Canary CI Gate
-    needs: gate
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Preserve the required check during the name change
-        run: test "${{ needs.gate.result }}" = success
