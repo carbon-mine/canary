@@ -10,10 +10,16 @@ export async function validSignature(body: Uint8Array<ArrayBuffer>, secret: stri
   return crypto.subtle.verify("HMAC", key, bytes, body);
 }
 
+type RepositoryIdentity = { id: number; full_name: string };
+
+export type InstallationAccess = "suspend" | "remove" | "resume";
+
 type Envelope = {
   action?: string; number?: number; ref?: string;
   installation?: { id: number };
-  repository?: { id: number; full_name: string };
+  repository?: RepositoryIdentity;
+  repositories_added?: RepositoryIdentity[];
+  repositories_removed?: RepositoryIdentity[];
 };
 
 export function deliveryTarget(event: string, payload: Envelope,
@@ -26,4 +32,22 @@ export function deliveryTarget(event: string, payload: Envelope,
   const pr = payload.number;
   if (typeof pr !== "number" || !Number.isSafeInteger(pr) || pr < 1) return;
   return { pr } as const;
+}
+
+/** An installation-wide event applies only to scopes with that exact installation ID. */
+export function installationAccess(event: string, payload: Envelope,
+  scope: Pick<RepositoryScope, "repositoryId" | "installationId" | "fullName">): InstallationAccess | undefined {
+  if (payload?.installation?.id !== scope.installationId) return;
+  if (event === "installation") {
+    if (payload.action === "deleted") return "remove";
+    if (payload.action === "suspend") return "suspend";
+    if (payload.action === "unsuspend") return "resume";
+  }
+  if (event !== "installation_repositories") return;
+  const repositories = payload.action === "added" ? payload.repositories_added :
+    payload.action === "removed" ? payload.repositories_removed : undefined;
+  if (!Array.isArray(repositories) || !repositories.some(repo =>
+    repo?.id === scope.repositoryId && typeof repo.full_name === "string" &&
+    repo.full_name.toLowerCase() === scope.fullName)) return;
+  return payload.action === "added" ? "resume" : "remove";
 }
