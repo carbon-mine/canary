@@ -92,10 +92,11 @@ function sameRevision(a: Pull, b: Pull) {
     a.base.ref === b.base.ref && a.state === b.state && a.draft === b.draft;
 }
 
-async function listFiles(path: string, token: string) {
+async function listFiles(path: string, token: string, current: () => boolean) {
   const files: Change[] = [];
   for (let page = 1; page <= 30; page++) {
     const result = await github<File[]>(path + "/files?per_page=100&page=" + page, token);
+    if (!current()) return;
     files.push(...result.data.map(file => ({ path: file.filename, previousPath: file.previous_filename, status: file.status })));
     if (!result.next) return { files, truncated: false };
   }
@@ -136,7 +137,10 @@ export async function assessPull(input: {
   const comments = repoPath + "/issues/" + number + "/comments";
   const { data: pr } = await github<Pull>(path, token);
   if (pr.state !== "open") return { closed: true, findings: [], complete: true };
-  const { files, truncated } = pr.draft ? { files: [], truncated: false } : await listFiles(path, token);
+  if (!input.current()) return { retry: true };
+  const inventory = pr.draft ? { files: [], truncated: false } : await listFiles(path, token, input.current);
+  if (!inventory) return { retry: true };
+  const { files, truncated } = inventory;
   const findings = evaluate(files, input.policy);
   const complete = !truncated && new Set(files.map(file => file.path)).size === pr.changed_files;
   let commentId = input.commentId;
@@ -158,5 +162,6 @@ export async function assessPull(input: {
       commentId = comment.id;
     }
   }
-  return { head: pr.head.sha, findings, complete, commentId, closed: false };
+  return { head: pr.head.sha, base: pr.base.sha, draft: pr.draft, filesRead: files.length,
+    filesExpected: pr.changed_files, findings, complete, commentId, closed: false };
 }
