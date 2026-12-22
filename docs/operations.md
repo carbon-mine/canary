@@ -5,11 +5,11 @@ The rules-only pilot accepts signed pull request and push events from the config
 ## Deployment
 
 1. Run `npm ci` and `npm run verify` from a clean checkout. Deploy staging with `npm exec wrangler deploy -- --env staging`. Check `/health` and confirm unsigned deliveries are rejected when the webhook secret is configured.
-2. Configure the GitHub App to send JSON to `/github/webhook` on the deployed Worker. Select only the canary repository. It needs pull request read access, issue comment write access for the live trial, and pull request and push events.
+2. Configure the GitHub App to send JSON to `/github/webhook` on the deployed Worker. Select only the canary repository. Subscribe to Pull request events. The comment pilot uses Pull requests read and write on this repository and Metadata read. GitHub returned 403 to the installed app when the pilot used Issues write with Pull requests read. Keep Contents and Issues access off. Scheduled reconciliation covers changes that do not emit a pull request event.
 3. Use the runtime secret store for `APP_KEY` (unencrypted PKCS#8 PEM) and `WEBHOOK_SECRET`. Configure `APP_ID`, `APP_SLUG`, `REPO_ID` and `INSTALLATION_ID`. Record which installation owns the pilot. Keep the app off branch-protection bypass lists.
 4. Verify a real pull request delivery in shadow mode. Run the sensitive and routine fixture cases. For the designated test PR only, deploy with `REVIEW_MODE=comments` and `DOGFOOD_PR` set to its number. Verify the app author, then push an ordinary-only change and check that the same comment is updated.
 
-The production configuration defaults to shadow. A later deployment from the checked-in configuration returns the pilot to shadow. No provider credential is required for rules-only operation.
+The pilot example is [PR #5](https://github.com/carbon-mine/canary/pull/5). The production configuration defaults to shadow. A later deployment from the checked-in configuration returns the pilot to shadow. No provider credential is required for rules-only operation.
 
 ## Recovery
 
