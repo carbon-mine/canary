@@ -32,6 +32,15 @@ test("comment states and filenames cannot inject a mention or HTML", () => {
   assert.doesNotMatch(body, /<a>|@team/);
 });
 
+test("Panel guidance requires a complete first assessment with a grounded match", () => {
+  const panel = { ...commentArgs, repository: "carbon-mine/carbonpanel",
+    findings: evaluate([{ path: ".github/workflows/ci.yml" }]) };
+  assert.equal(renderComment({ ...panel, complete: false }, false), undefined);
+  assert.equal(renderComment({ ...panel, findings: [] }, false), undefined);
+  assert.match(renderComment(panel, false), /GitHub branch rules and checks govern merging/);
+  assert.match(renderComment({ ...panel, findings: [] }, true), /Earlier flag cleared/);
+});
+
 test("webhook verification fails on a changed payload and unknown scope", async () => {
   const text = '{"example":true}';
   const secret = "test fixture";

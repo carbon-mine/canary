@@ -39,7 +39,14 @@ export class RepositoryReview extends DurableObject<Env> {
     const now = Date.now();
     this.ctx.storage.transactionSync(() => {
       this.sql.exec("DELETE FROM access_deliveries WHERE time < ?", now - 7 * DAY);
-      if (this.sql.exec("SELECT id FROM access_deliveries WHERE id=?", delivery).toArray().length) return;
+      if (this.sql.exec("SELECT id FROM access_deliveries WHERE id=?", delivery).toArray().length) {
+        // A signed redelivery can reconcile an active scope without replaying a permission change.
+        if (access === "resume" && !this.accessState().paused) {
+          this.sql.exec("INSERT OR IGNORE INTO jobs (pr,generation,due,attempts) VALUES (0,1,?,0)",
+            now + DEBOUNCE_MS);
+        }
+        return;
+      }
       this.sql.exec("INSERT INTO access_deliveries VALUES (?,?)", delivery, now);
       this.setPaused(access !== "resume");
       if (access === "remove") {
@@ -105,7 +112,7 @@ export class RepositoryReview extends DurableObject<Env> {
       const current = () => sameAccess() && this.sql.exec<{ generation: number }>(
         "SELECT generation FROM jobs WHERE pr = ?", job.pr).toArray()[0]?.generation === job.generation;
       if (!current()) continue;
-      const publisher = panelAdvisory(this.env.PANEL_ADVISORY, scope, job.pr);
+      const publisher = panelAdvisory(this.env.PANEL_ADVISORY, scope, job.pr, this.env.PANEL_ADVISORY_SCOPE);
       try {
         const mode = publisher || job.pr === scope.commentPr ? "comments" : "shadow";
         const access = mode === "comments" ? "write" : "read";

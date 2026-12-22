@@ -16,6 +16,8 @@ export function renderComment(input: {
   repository: string; pr: number; head: string; base: string; findings: Finding[];
   draft: boolean; complete: boolean;
 }, existing: boolean): string | undefined {
+  const panel = input.repository === "carbon-mine/carbonpanel";
+  if (panel && !existing && !input.complete) return;
   if ((input.draft || !input.findings.length) && !existing && (input.draft || input.complete)) return;
   const title = input.draft ? "Assessment paused for draft" : input.findings.length
     ? "Owner review suggested" : input.complete ? "Earlier flag cleared" : "Assessment incomplete";
@@ -37,6 +39,9 @@ export function renderComment(input: {
       if (finding.paths.length > 8) lines.push("- " + (finding.paths.length - 8) + " more matching paths.");
     }
     if (!input.complete) lines.push("", "GitHub did not return the full changed-file inventory. Please check the remaining paths.");
+  }
+  if (panel) {
+    lines.push("", "GitHub branch rules and checks govern merging. Reply here with context if a flag looks out of scope.");
   }
   if (input.findings.length || existing) {
     const pose = input.draft || !input.complete ? [" (o>", "-/_)-------"] :

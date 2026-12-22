@@ -19,15 +19,26 @@ Run `npm run build` and `npm run policy:check -- path/to/repository-policies.jso
 
 Install the app only on selected repositories. For an approved repository, set its entry to shadow and deploy. Confirm a real assessment names the expected repository, head, base and policy revision. The assessment log records coverage counts and processing time. Draft records skip file reads. Stale assessments record a retry event. Compare logged revisions with the current PR before using the result. Shadow jobs request read-only tokens scoped to the one repository and produce logs. Disable an entry to stop its work while leaving the other repositories active. The existing canary installation keeps its original state key.
 
-## One Panel advisory PR
+## Panel advisory rollout
 
 The main installation uses read-only credentials. The private advisory
 publisher is installed only on Carbon Panel. Set the Worker secret
 `PANEL_ADVISORY` to the Panel repository ID, publisher installation ID,
 app ID, PKCS#8 private key, app slug, and designated PR number using the
 keys `repositoryId`, `installationId`, `appId`, `appKey`, `appSlug`,
-and `pullRequest`. The publisher requests a token for that one repository.
-Remove the secret to return the target PR to shadow.
+and `pullRequest`. The publisher requests a token for Panel only. With `PANEL_ADVISORY_SCOPE`
+unset, it can publish on the designated PR. Set it to `repository` after
+maintainer approval to extend advisory comments to all Panel PRs. A first
+Panel advisory requires a complete changed-file inventory and a policy match.
+Set the scope to `shadow` to pause Panel comments while assessments continue.
+Existing comments stay on GitHub until an explicit cleanup.
+
+To pause another repository independently, set only its registry entry to
+`disabled`. To restore it, restore the previously approved entry and policy
+revision. Use the next scheduled reconciliation or redeliver that repository's
+signed installation-added event. The access-route log identifies which enabled
+repository received the delivery. A repeated event can reconcile an active
+scope and cannot revive a paused installation.
 
 ## Release candidate
 

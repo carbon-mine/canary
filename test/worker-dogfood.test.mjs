@@ -129,6 +129,15 @@ test('the Worker authenticates, deduplicates and updates one advisory', { timeou
       repositories_added: [differentRepository.repository] };
     assert.equal((await send(8, addition, true, "installation_repositories")).status, 204);
     await until(() => scopedReads >= afterRemoval + 2, "Only the restored repository should reconcile");
+    const afterRestore = scopedReads;
+    assert.equal((await send(8, addition, true, "installation_repositories")).status, 204);
+    await until(() => scopedReads >= afterRestore + 2, "A signed resume redelivery may reconcile active access");
+    assert.equal((await send(9, removal, true, "installation_repositories")).status, 204);
+    const afterSecondRemoval = scopedReads;
+    assert.equal((await send(8, addition, true, "installation_repositories")).status, 204);
+    assert.equal((await send(10, differentRepository)).status, 204);
+    await delay(4500);
+    assert.equal(scopedReads, afterSecondRemoval, "An old resume cannot restore removed access");
     assert.deepEqual(writes, ["POST", "PATCH"]);
   } finally {
     await testWorker.dispose();
