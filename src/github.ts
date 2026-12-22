@@ -85,6 +85,7 @@ type File = { filename: string; previous_filename?: string; status?: string };
 type Comment = {
   id: number; body: string | null; issue_url: string;
   user?: { type: string; login: string };
+  performed_via_github_app?: { id: number } | null;
 };
 
 function sameRevision(a: Pull, b: Pull) {
@@ -103,10 +104,17 @@ async function listFiles(path: string, token: string, current: () => boolean) {
   return { files, truncated: true };
 }
 
-async function findComment(repoPath: string, path: string, token: string, slug: string, knownId?: number) {
+async function findComment(repoPath: string, path: string, token: string,
+  identity: { slug: string; appId?: string }, knownId?: number) {
   const expectedIssue = "https://api.github.com" + path.replace(/\/comments$/, "");
-  const owned = (comment: Comment) => comment.issue_url === expectedIssue && comment.user?.type === "Bot" &&
-    comment.user.login.toLowerCase() === slug.toLowerCase() + "[bot]" && comment.body?.startsWith(marker);
+  const owned = (comment: Comment) => {
+    if (comment.issue_url !== expectedIssue || comment.user?.type !== "Bot" ||
+        !comment.body?.startsWith(marker)) return false;
+    if (identity.appId && comment.performed_via_github_app) {
+      return String(comment.performed_via_github_app.id) === identity.appId;
+    }
+    return comment.user.login.toLowerCase() === identity.slug.toLowerCase() + "[bot]";
+  };
   if (knownId) {
     try {
       const { data } = await github<Comment>(repoPath + "/issues/comments/" + knownId, token);
@@ -128,7 +136,8 @@ async function findComment(repoPath: string, path: string, token: string, slug: 
 
 export async function assessPull(input: {
   repository: string; policy: readonly Rule[];
-  token: string; number: number; mode: "comments" | "shadow"; slug?: string; commentId?: number;
+  token: string; number: number; mode: "comments" | "shadow";
+  slug?: string; appId?: string; commentId?: number;
   current: () => boolean;
 }) {
   const { token, number, repository } = input;
@@ -145,7 +154,7 @@ export async function assessPull(input: {
   const complete = !truncated && new Set(files.map(file => file.path)).size === pr.changed_files;
   let commentId = input.commentId;
   const comment = input.mode === "comments" && input.slug
-    ? await findComment(repoPath, comments, token, input.slug, commentId)
+    ? await findComment(repoPath, comments, token, { slug: input.slug, appId: input.appId }, commentId)
     : undefined;
   const { data: current } = await github<Pull>(path, token);
   if (!sameRevision(pr, current) || !input.current()) return { retry: true };
