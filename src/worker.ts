@@ -13,6 +13,7 @@ export type Env = Credentials & {
   // When set, canary publishes only on this designated dogfood PR.
   DOGFOOD_PR?: string;
   REPOSITORY_POLICIES?: string;
+  PANEL_ADVISORY?: string;
 };
 
 const MAX_BYTES = 1024 * 1024;

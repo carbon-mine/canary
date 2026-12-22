@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { assessPull, github, GitHubError, installationToken } from "./github.js";
-import { activeRepositories } from "./scope.js";
+import { activeRepositories, panelAdvisory } from "./scope.js";
 import type { Env } from "./worker.js";
 import type { InstallationAccess } from "./webhook.js";
 
@@ -105,11 +105,12 @@ export class RepositoryReview extends DurableObject<Env> {
       const current = () => sameAccess() && this.sql.exec<{ generation: number }>(
         "SELECT generation FROM jobs WHERE pr = ?", job.pr).toArray()[0]?.generation === job.generation;
       if (!current()) continue;
+      const publisher = panelAdvisory(this.env.PANEL_ADVISORY, scope, job.pr);
       try {
-        const mode = job.pr === scope.commentPr ? "comments" : "shadow";
+        const mode = publisher || job.pr === scope.commentPr ? "comments" : "shadow";
         const access = mode === "comments" ? "write" : "read";
-        const token = tokens[access] ??= await installationToken(this.env,
-          scope.installationId, scope.repositoryId, access);
+        const token = tokens[access] ??= await installationToken(publisher ?? this.env,
+          publisher?.installationId ?? scope.installationId, scope.repositoryId, access);
         if (!current()) continue;
         if (job.pr === 0) {
           await this.reconcile(scope.fullName, token, current);
@@ -117,7 +118,7 @@ export class RepositoryReview extends DurableObject<Env> {
           this.sql.exec("DELETE FROM jobs WHERE pr=0 AND generation=?", job.generation);
         } else {
           const started = Date.now();
-          const result = await assessPull({ token, repository: scope.fullName, policy: scope.rules, number: job.pr, mode, slug: this.env.APP_SLUG,
+          const result = await assessPull({ token, repository: scope.fullName, policy: scope.rules, number: job.pr, mode, slug: publisher?.APP_SLUG ?? this.env.APP_SLUG,
             commentId: job.comment ?? undefined, current });
           if (!sameAccess()) return;
           if (result.commentId) this.sql.exec("UPDATE jobs SET comment=? WHERE pr=?", result.commentId, job.pr);
@@ -139,7 +140,7 @@ export class RepositoryReview extends DurableObject<Env> {
         }
       } catch (error) {
         if (!current()) continue;
-        if (error instanceof GitHubError && error.status === 404 &&
+        if (!publisher && error instanceof GitHubError && error.status === 404 &&
             error.endpoint === "POST /app/installations/{id}/access_tokens") {
           this.setPaused(true);
           console.error(JSON.stringify({ event: "assessment_access_paused", repository: scope.fullName,

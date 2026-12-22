@@ -19,6 +19,16 @@ Run `npm run build` and `npm run policy:check -- path/to/repository-policies.jso
 
 Install the app only on selected repositories. For an approved repository, set its entry to shadow and deploy. Confirm a real assessment names the expected repository, head, base and policy revision. The assessment log records coverage counts and processing time. Draft records skip file reads. Stale assessments record a retry event. Compare logged revisions with the current PR before using the result. Shadow jobs request read-only tokens scoped to the one repository and produce logs. Disable an entry to stop its work while leaving the other repositories active. The existing canary installation keeps its original state key.
 
+## One Panel advisory PR
+
+The main installation uses read-only credentials. The private advisory
+publisher is installed only on Carbon Panel. Set the Worker secret
+`PANEL_ADVISORY` to the Panel repository ID, publisher installation ID,
+app ID, PKCS#8 private key, app slug, and designated PR number using the
+keys `repositoryId`, `installationId`, `appId`, `appKey`, `appSlug`,
+and `pullRequest`. The publisher requests a token for that one repository.
+Remove the secret to return the target PR to shadow.
+
 ## Release candidate
 
 A push to protected main builds a Worker bundle in GitHub Actions and tests that bundle in the simulated GitHub environment. The uploaded candidate includes the tested script, its SHA-256 checksum and its source commit. Download artifacts from a successful workflow run on main. Check the recorded revision against the run and run `sha256sum --check SHA256SUMS` before using the bundle. Hosted deployment is still operator-run.
@@ -36,8 +46,7 @@ assessment messages from the live tail. Stop the capture after a reconciliation
 pass. Keep the capture in local operator storage.
 
 ```sh
-wrangler tail carbon-mine-canary --format json --search assessment |
-  node scripts/shadow-report.mjs capture > assessments.ndjson
+node scripts/shadow-report.mjs capture carbon-mine-canary > assessments.ndjson
 
 node scripts/shadow-report.mjs carbon-mine/carbonpanel <approved-policy-revision> assessments.ndjson
 ```
