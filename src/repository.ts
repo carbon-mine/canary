@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { assessPull, github, GitHubError, installationToken } from "./github.js";
 import { activeRepositories } from "./scope.js";
 import type { Env } from "./worker.js";
+import type { InstallationAccess } from "./webhook.js";
 
 type Job = { pr: number; generation: number; due: number; attempts: number; comment: number | null };
 const DEBOUNCE_MS = 4000;
@@ -13,6 +14,8 @@ export class RepositoryReview extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    this.sql.exec("CREATE TABLE IF NOT EXISTS repository_access (id INTEGER PRIMARY KEY, paused INTEGER NOT NULL, epoch INTEGER NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS access_deliveries (id TEXT PRIMARY KEY, time INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS deliveries (id TEXT PRIMARY KEY, time INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS jobs (pr INTEGER PRIMARY KEY, generation INTEGER NOT NULL, due INTEGER, attempts INTEGER NOT NULL, comment INTEGER, reviewed INTEGER)");
   }
@@ -22,7 +25,36 @@ export class RepositoryReview extends DurableObject<Env> {
       ON CONFLICT(pr) DO UPDATE SET generation=generation+1,due=excluded.due,attempts=0`, pr, due);
   }
 
+  private accessState() {
+    return this.sql.exec<{ paused: number; epoch: number }>(
+      "SELECT paused,epoch FROM repository_access WHERE id=1").toArray()[0] ?? { paused: 0, epoch: 0 };
+  }
+
+  private setPaused(paused: boolean) {
+    this.sql.exec(`INSERT INTO repository_access VALUES (1,?,1)
+      ON CONFLICT(id) DO UPDATE SET paused=excluded.paused,epoch=epoch+1`, paused ? 1 : 0);
+  }
+
+  async updateAccess(delivery: string, access: InstallationAccess) {
+    const now = Date.now();
+    this.ctx.storage.transactionSync(() => {
+      this.sql.exec("DELETE FROM access_deliveries WHERE time < ?", now - 7 * DAY);
+      if (this.sql.exec("SELECT id FROM access_deliveries WHERE id=?", delivery).toArray().length) return;
+      this.sql.exec("INSERT INTO access_deliveries VALUES (?,?)", delivery, now);
+      this.setPaused(access !== "resume");
+      if (access === "remove") {
+        this.sql.exec("DELETE FROM jobs");
+        this.sql.exec("DELETE FROM deliveries");
+      } else if (access === "resume") {
+        this.enqueue(0, now + DEBOUNCE_MS);
+      }
+    });
+    // A previously armed alarm can wake, observe the pause, and return.
+    await this.arm();
+  }
+
   async schedule(delivery: string | null, pr: number) {
+    if (this.accessState().paused) return false;
     const now = Date.now();
     this.ctx.storage.transactionSync(() => {
       this.sql.exec("DELETE FROM deliveries WHERE time < ?", now - 7 * DAY);
@@ -31,20 +63,23 @@ export class RepositoryReview extends DurableObject<Env> {
       this.enqueue(pr, now + DEBOUNCE_MS);
     });
     await this.arm();
+    return true;
   }
 
   private async arm() {
+    if (this.accessState().paused) return;
     const next = this.sql.exec<{ due: number | null }>("SELECT MIN(due) AS due FROM jobs").one().due;
     if (next === null) return;
     const armed = await this.ctx.storage.getAlarm();
     if (armed === null || armed > next) await this.ctx.storage.setAlarm(Math.max(Date.now() + 100, next));
   }
 
-  private async reconcile(repository: string, token: string) {
+  private async reconcile(repository: string, token: string, current: () => boolean) {
     const repoPath = "/repos/" + repository;
     const open = new Set<number>();
     for (let page = 1; page <= 10; page++) {
       const result = await github<{ number: number }[]>(repoPath + "/pulls?state=open&per_page=100&page=" + page, token);
+      if (!current()) return;
       for (const pr of result.data) open.add(pr.number);
       if (!result.next) break;
       if (page === 10) throw new Error("Open pull request inventory incomplete");
@@ -61,11 +96,13 @@ export class RepositoryReview extends DurableObject<Env> {
   async alarm() {
     const scope = activeRepositories(this.env).find(candidate =>
       this.ctx.id.equals(this.env.REPOSITORY.idFromName(candidate.stateKey)));
-    if (!scope) return;
+    const accessEpoch = this.accessState().epoch;
+    if (!scope || this.accessState().paused) return;
+    const sameAccess = () => this.accessState().epoch === accessEpoch;
     const batch = this.sql.exec<Job>("SELECT * FROM jobs WHERE due <= ? ORDER BY due LIMIT 3", Date.now()).toArray();
     const tokens: Partial<Record<"read" | "write", string>> = {};
     for (const job of batch) {
-      const current = () => this.sql.exec<{ generation: number }>(
+      const current = () => sameAccess() && this.sql.exec<{ generation: number }>(
         "SELECT generation FROM jobs WHERE pr = ?", job.pr).toArray()[0]?.generation === job.generation;
       if (!current()) continue;
       try {
@@ -73,12 +110,15 @@ export class RepositoryReview extends DurableObject<Env> {
         const access = mode === "comments" ? "write" : "read";
         const token = tokens[access] ??= await installationToken(this.env,
           scope.installationId, scope.repositoryId, access);
+        if (!current()) continue;
         if (job.pr === 0) {
-          await this.reconcile(scope.fullName, token);
+          await this.reconcile(scope.fullName, token, current);
+          if (!current()) continue;
           this.sql.exec("DELETE FROM jobs WHERE pr=0 AND generation=?", job.generation);
         } else {
           const result = await assessPull({ token, repository: scope.fullName, policy: scope.rules, number: job.pr, mode, slug: this.env.APP_SLUG,
             commentId: job.comment ?? undefined, current });
+          if (!sameAccess()) return;
           if (result.commentId) this.sql.exec("UPDATE jobs SET comment=? WHERE pr=?", result.commentId, job.pr);
           if (result.retry) {
             this.sql.exec("UPDATE jobs SET due=? WHERE pr=? AND generation=?", Date.now() + DEBOUNCE_MS, job.pr, job.generation);
@@ -92,6 +132,14 @@ export class RepositoryReview extends DurableObject<Env> {
           }
         }
       } catch (error) {
+        if (!current()) continue;
+        if (error instanceof GitHubError && error.status === 404 &&
+            error.endpoint === "POST /app/installations/{id}/access_tokens") {
+          this.setPaused(true);
+          console.error(JSON.stringify({ event: "assessment_access_paused", repository: scope.fullName,
+            reason: "installation_token_unavailable" }));
+          return;
+        }
         const delay = Math.max(Math.min(2 ** job.attempts, 60) * MINUTE,
           error instanceof GitHubError ? (error.retryAfterSeconds ?? 0) * 1000 : 0);
         this.sql.exec("UPDATE jobs SET due=?,attempts=attempts+1 WHERE pr=? AND generation=?",

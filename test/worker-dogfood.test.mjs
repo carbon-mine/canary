@@ -57,6 +57,7 @@ const testWorker = new Miniflare(convertV4MiniflareOptions({ workers: [{ name: '
         return Response.json({ ...pull, head: { sha: "e".repeat(40) } });
       }
       if (pathname.endsWith("/files")) return Response.json([{ filename: "docs/example.md" }]);
+      if (pathname.endsWith("/pulls")) return Response.json([{ number }]);
       throw new Error("Unexpected shadow call " + pathname);
     }
     assert.equal(req.headers.get('authorization'), 'Bearer test-installation-token');
@@ -78,11 +79,11 @@ const delivery = {
   installation:{id:8}, repository:{id:7, full_name:'carbon-mine/canary'}, action:'opened', number,
 };
 
-function send(id, payload = delivery, correctSignature = true) {
+function send(id, payload = delivery, correctSignature = true, event = "pull_request") {
   const body = JSON.stringify(payload);
   const signature = createHmac('sha256', secret).update(correctSignature ? body : body + ' ').digest('hex');
   return testWorker.dispatchFetch('http://canary.invalid/github/webhook', {
-    method:'POST', body, headers:{'x-hub-signature-256':'sha256='+signature,'x-github-event':'pull_request',
+    method:'POST', body, headers:{'x-hub-signature-256':'sha256='+signature,'x-github-event':event,
       'x-github-delivery':'00000000-0000-0000-0000-00000000000'+id},
   });
 }
@@ -91,7 +92,7 @@ async function until(predicate, message) {
   while (!predicate() && Date.now()<deadline) await delay(250);
   assert.ok(predicate(), message);
 }
-test('the Worker authenticates, deduplicates and updates one advisory', { timeout: 35000 }, async () => {
+test('the Worker authenticates, deduplicates and updates one advisory', { timeout: 45000 }, async () => {
   try {
     assert.equal((await send(1,delivery,false)).status,401);
     assert.equal((await send(2,{...delivery,installation:{id:42}})).status,204);
@@ -114,6 +115,21 @@ test('the Worker authenticates, deduplicates and updates one advisory', { timeou
     assert.deepEqual(writes,['POST','PATCH']);
     assert.match(comment.body,/Earlier flag cleared/);
     assert.equal(comment.id,99);
+
+    const removal = { action: "removed", installation: delivery.installation,
+      repositories_removed: [differentRepository.repository] };
+    assert.equal((await send(5, removal, true, "installation_repositories")).status, 204);
+    assert.equal((await send(6, differentRepository)).status, 204);
+    const afterRemoval = scopedReads;
+    const selfBefore = pullReads;
+    assert.equal((await send(7)).status, 202);
+    await until(() => pullReads >= selfBefore + 2, "canary should continue after Panel removal");
+    assert.equal(scopedReads, afterRemoval);
+    const addition = { action: "added", installation: delivery.installation,
+      repositories_added: [differentRepository.repository] };
+    assert.equal((await send(8, addition, true, "installation_repositories")).status, 204);
+    await until(() => scopedReads >= afterRemoval + 2, "Only the restored repository should reconcile");
+    assert.deepEqual(writes, ["POST", "PATCH"]);
   } finally {
     await testWorker.dispose();
   }

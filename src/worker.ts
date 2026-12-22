@@ -1,7 +1,7 @@
 import type { RepositoryReview } from "./repository.js";
 import type { Credentials } from "./github.js";
 import { activeRepositories } from "./scope.js";
-import { deliveryTarget, validSignature } from "./webhook.js";
+import { deliveryTarget, installationAccess, validSignature } from "./webhook.js";
 export { RepositoryReview } from "./repository.js";
 
 export type Env = Credentials & {
@@ -50,15 +50,24 @@ export default {
     if (event === "ping") return new Response(null, { status: 204 });
     const delivery = request.headers.get("x-github-delivery");
     if (!delivery || !/^[0-9a-f-]{36}$/i.test(delivery)) return new Response("Invalid delivery ID", { status: 400 });
-    if (event !== "pull_request" && event !== "push") return new Response(null, { status: 204 });
+    const accessEvent = event === "installation" || event === "installation_repositories";
+    if (!accessEvent && event !== "pull_request" && event !== "push") return new Response(null, { status: 204 });
     let payload;
     try { payload = JSON.parse(new TextDecoder().decode(bytes)); }
     catch { return new Response("Invalid JSON", { status: 400 }); }
-    for (const scope of activeRepositories(env)) {
+    const repositories = activeRepositories(env);
+    if (accessEvent) {
+      await Promise.all(repositories.map(async scope => {
+        const access = installationAccess(event, payload, scope);
+        if (access) await env.REPOSITORY.getByName(scope.stateKey).updateAccess(delivery, access);
+      }));
+      return new Response(null, { status: 204 });
+    }
+    for (const scope of repositories) {
       const target = deliveryTarget(event, payload, scope);
       if (!target) continue;
-      await env.REPOSITORY.getByName(scope.stateKey).schedule(delivery, target.pr ?? 0);
-      return new Response(null, { status: 202 });
+      const accepted = await env.REPOSITORY.getByName(scope.stateKey).schedule(delivery, target.pr ?? 0);
+      return new Response(null, { status: accepted ? 202 : 204 });
     }
     return new Response(null, { status: 204 });
   },

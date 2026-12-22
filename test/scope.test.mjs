@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { activeRepositories, parseRepositoryPolicies } from "../dist/scope.js";
-import { deliveryTarget } from "../dist/webhook.js";
+import { deliveryTarget, installationAccess } from "../dist/webhook.js";
 
 const entry = {
   fullName: "carbon-mine/example-panel", repositoryId: 19, installationId: 8,
@@ -45,4 +45,20 @@ test("delivery routing requires the enrolled installation, repository id and nam
   assert.equal(deliveryTarget("pull_request", { ...envelope, installation: { id: 9 } }, scope), undefined);
   assert.equal(deliveryTarget("pull_request", { ...envelope, repository: { id: 7, full_name: entry.fullName } }, scope), undefined);
   assert.equal(deliveryTarget("pull_request", { ...envelope, repository: { id: 19, full_name: "carbon-mine/canary" } }, scope), undefined);
+});
+
+test("installation events affect only the named installation or matching repository", () => {
+  const [scope] = parseRepositoryPolicies(registry(entry));
+  const installation = { id: entry.installationId };
+  const repo = { id: entry.repositoryId, full_name: entry.fullName };
+  assert.equal(installationAccess("installation", { installation, action: "deleted" }, scope), "remove");
+  assert.equal(installationAccess("installation", { installation, action: "suspend" }, scope), "suspend");
+  assert.equal(installationAccess("installation", { installation, action: "unsuspend" }, scope), "resume");
+  assert.equal(installationAccess("installation", { installation: { id: 42 }, action: "deleted" }, scope), undefined);
+  assert.equal(installationAccess("installation_repositories",
+    { installation, action: "removed", repositories_removed: [repo] }, scope), "remove");
+  assert.equal(installationAccess("installation_repositories",
+    { installation, action: "added", repositories_added: [repo] }, scope), "resume");
+  assert.equal(installationAccess("installation_repositories",
+    { installation, action: "removed", repositories_removed: [{ ...repo, full_name: "carbon-mine/other" }] }, scope), undefined);
 });
