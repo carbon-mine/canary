@@ -43,7 +43,7 @@ const testWorker = new Miniflare(convertV4MiniflareOptions({ workers: [{ name: '
     if (req.method === 'POST' && pathname.endsWith('/issues/' + number + '/comments') ||
         req.method === 'PATCH' && pathname.endsWith('/issues/comments/99')) {
       writes.push(req.method);
-      comment = { id:99, user:{login:'canary[bot]',type:'Bot'}, body:(await req.json()).body };
+      comment = { id:99, issue_url:'https://api.github.com/repos/carbon-mine/canary/issues/' + number, user:{login:'canary[bot]',type:'Bot'}, body:(await req.json()).body };
       return Response.json(comment);
     }
     throw new Error('Unexpected mock call: ' + req.method + ' ' + pathname);

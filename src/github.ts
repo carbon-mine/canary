@@ -82,7 +82,10 @@ export type Pull = {
 };
 
 type File = { filename: string; previous_filename?: string };
-type Comment = { id: number; body: string | null; user?: { type: string; login: string } };
+type Comment = {
+  id: number; body: string | null; issue_url: string;
+  user?: { type: string; login: string };
+};
 
 function sameRevision(a: Pull, b: Pull) {
   return a.head.sha === b.head.sha && a.base.sha === b.base.sha &&
@@ -100,7 +103,8 @@ async function listFiles(path: string, token: string) {
 }
 
 async function findComment(path: string, token: string, slug: string, knownId?: number) {
-  const owned = (comment: Comment) => comment.user?.type === "Bot" &&
+  const expectedIssue = "https://api.github.com" + path.replace(/\/comments$/, "");
+  const owned = (comment: Comment) => comment.issue_url === expectedIssue && comment.user?.type === "Bot" &&
     comment.user.login.toLowerCase() === slug.toLowerCase() + "[bot]" && comment.body?.startsWith(marker);
   if (knownId) {
     try {
@@ -146,6 +150,8 @@ export async function assessPull(input: {
       const target = comment ? repoPath + "/issues/comments/" + comment.id : comments;
       const { data } = await github<Comment>(target, token, comment ? "PATCH" : "POST", { body });
       commentId = data.id;
+      const { data: publishedRevision } = await github<Pull>(path, token);
+      if (!sameRevision(pr, publishedRevision) || !input.current()) return { retry: true, commentId };
     } else if (comment) {
       commentId = comment.id;
     }

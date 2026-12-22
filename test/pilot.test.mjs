@@ -57,7 +57,7 @@ test("GitHub assessment suppresses stale writes and updates one app-owned commen
     const u = new URL(url);
     if (request.method === "POST" || request.method === "PATCH") {
       writes++;
-      appComment = { id: 4, user: { login: "canary[bot]", type: "Bot" },
+      appComment = { id: 4, issue_url: "https://api.github.com/repos/carbon-mine/canary/issues/42", user: { login: "canary[bot]", type: "Bot" },
         body: JSON.parse(request.body).body };
       return Response.json(appComment);
     }
