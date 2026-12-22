@@ -1,3 +1,5 @@
+<img src="assets/branding/canary-tuft.png" width="80" height="80" alt="Yellow canary with a feather tuft">
+
 # canary
 
 canary is a pull request assistant for [Carbon Mine](https://github.com/carbon-mine). Its job is to help contributors spot changes that need a project owner's judgment.
