@@ -28,3 +28,23 @@ A push to protected main builds a Worker bundle in GitHub Actions and tests that
 For an incident, redeploy with `REVIEW_MODE=disabled` or suspend the app installation at GitHub. Check current PRs and delete or correct stale pilot comments through GitHub. If a compatible Worker revision can be restored, record the rollback and bring the app back in shadow mode. A Worker rollback does not restore database state.
 
 The repository object reconciles open pull requests every 30 minutes. An installation suspension pauses the affected work. Repository removal or uninstall clears the affected local queue and comment records. Restoring access asks GitHub for a fresh repository-scoped token before any assessment. A missing installation reported during token issuance pauses the scope until access is restored. API failures trigger bounded retries. Closed pull requests retire their work. The pilot stores delivery IDs, jobs and app comment IDs, without storing diffs or access tokens.
+
+## Inspect a shadow capture
+
+Use authenticated Wrangler and GitHub CLI sessions. This example captures only
+assessment messages from the live tail. Stop the capture after a reconciliation
+pass. Keep the capture in local operator storage.
+
+```sh
+wrangler tail carbon-mine-canary --format json --search assessment |
+  node scripts/shadow-report.mjs capture > assessments.ndjson
+
+node scripts/shadow-report.mjs carbon-mine/carbonpanel <approved-policy-revision> assessments.ndjson
+```
+
+The report compares the selected policy's captured results with the open,
+non-draft PRs listed by GitHub when the report starts. An omitted PR has no
+current evidence in the capture. The report shows partial coverage explicitly.
+The retry and stale counts describe the capture window, and `elapsedMs`
+measures assessment processing time. GitHub listings and live tails can lag,
+so check the current revision again before using a result to act on a PR.
