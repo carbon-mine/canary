@@ -4,13 +4,15 @@ Use [issues](https://github.com/carbon-mine/canary/issues) to discuss a change. 
 
 ## Check your branch
 
-Use Node.js 22 or later. The initial repository check uses only built-in modules. From the repository root run
+Use Node.js 22 or later. From the repository root run
 
 ```sh
-node scripts/check-repository.mjs
+npm ci
+npm run verify
+npm run replay -- test/fixtures/flagged.json
 ```
 
-The check verifies the required guides and local Markdown file links. It does not test bot behavior.
+The offline suite uses fictional pull requests and mocked GitHub responses.
 
 ## Open a pull request
 

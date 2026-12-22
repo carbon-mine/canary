@@ -1,0 +1,139 @@
+import { evaluate, type Change } from "./policy.js";
+import { marker, renderComment } from "./comment.js";
+
+export type Credentials = {
+  APP_ID?: string;
+  APP_KEY?: string;
+  APP_SLUG?: string;
+};
+
+function base64url(bytes: Uint8Array) {
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+async function appJwt(id: string, pem: string) {
+  const encoder = new TextEncoder();
+  const now = Math.floor(Date.now() / 1000);
+  const claims = base64url(encoder.encode(JSON.stringify({ iat: now - 30, exp: now + 540, iss: id })));
+  const message = "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9." + claims;
+  const raw = atob(pem.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s+/g, ""));
+  const key = await crypto.subtle.importKey("pkcs8", Uint8Array.from(raw, ch => ch.charCodeAt(0)),
+    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
+  const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, encoder.encode(message));
+  return message + "." + base64url(new Uint8Array(signature));
+}
+
+export class GitHubError extends Error {
+  constructor(readonly status: number, readonly retryAfterSeconds?: number) {
+    super("GitHub API status " + status);
+  }
+}
+
+export async function github<T>(
+  path: string, token: string, method = "GET", body?: object,
+): Promise<{ data: T; next: boolean }> {
+  const response = await fetch("https://api.github.com" + path, {
+    method, redirect: "error",
+    headers: {
+      Authorization: "Bearer " + token, Accept: "application/vnd.github+json",
+      "User-Agent": "carbon-mine-canary", "Content-Type": "application/json",
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!response.ok) {
+    const retry = response.headers.get("retry-after");
+    const reset = response.headers.get("x-ratelimit-remaining") === "0"
+      ? Number(response.headers.get("x-ratelimit-reset")) - Math.floor(Date.now() / 1000)
+      : undefined;
+    const seconds = retry === null ? reset : Number(retry);
+    throw new GitHubError(response.status, seconds && seconds > 0 && Number.isFinite(seconds) ? seconds : undefined);
+  }
+  return { data: await response.json<T>(), next: response.headers.get("link")?.includes('rel="next"') ?? false };
+}
+
+export async function installationToken(env: Credentials, installation: number, repoId: number) {
+  if (!env.APP_ID || !env.APP_KEY) throw new Error("GitHub App credentials are unset");
+  const jwt = await appJwt(env.APP_ID, env.APP_KEY);
+  const { data } = await github<{ token: string }>("/app/installations/" + installation + "/access_tokens",
+    jwt, "POST", { repository_ids: [repoId] });
+  return data.token;
+}
+
+export const repoPath = "/repos/carbon-mine/canary";
+export type Pull = {
+  number: number; state: string; draft: boolean; changed_files: number;
+  head: { sha: string }; base: { sha: string; ref: string };
+};
+
+type File = { filename: string; previous_filename?: string };
+type Comment = { id: number; body: string | null; user?: { type: string; login: string } };
+
+function sameRevision(a: Pull, b: Pull) {
+  return a.head.sha === b.head.sha && a.base.sha === b.base.sha &&
+    a.base.ref === b.base.ref && a.state === b.state && a.draft === b.draft;
+}
+
+async function listFiles(path: string, token: string) {
+  const files: Change[] = [];
+  for (let page = 1; page <= 30; page++) {
+    const result = await github<File[]>(path + "/files?per_page=100&page=" + page, token);
+    files.push(...result.data.map(file => ({ path: file.filename, previousPath: file.previous_filename })));
+    if (!result.next) return { files, truncated: false };
+  }
+  return { files, truncated: true };
+}
+
+async function findComment(path: string, token: string, slug: string, knownId?: number) {
+  const owned = (comment: Comment) => comment.user?.type === "Bot" &&
+    comment.user.login.toLowerCase() === slug.toLowerCase() + "[bot]" && comment.body?.startsWith(marker);
+  if (knownId) {
+    try {
+      const { data } = await github<Comment>(repoPath + "/issues/comments/" + knownId, token);
+      if (owned(data)) return data;
+    } catch (error) {
+      if (!(error instanceof GitHubError) || error.status !== 404) throw error;
+    }
+    // A maintainer may have removed the advisory. Preserve the stored ID as a tombstone.
+    return null;
+  }
+  for (let page = 1; page <= 20; page++) {
+    const result = await github<Comment[]>(path + "?per_page=100&page=" + page, token);
+    const ownedComment = result.data.find(owned);
+    if (ownedComment) return ownedComment;
+    if (!result.next) return undefined;
+  }
+  throw new Error("Comment inventory incomplete");
+}
+
+export async function assessPull(input: {
+  token: string; number: number; mode: "comments" | "shadow"; slug?: string; commentId?: number;
+  current: () => boolean;
+}) {
+  const { token, number } = input;
+  const path = repoPath + "/pulls/" + number;
+  const comments = repoPath + "/issues/" + number + "/comments";
+  const { data: pr } = await github<Pull>(path, token);
+  if (pr.state !== "open") return { closed: true, findings: [], complete: true };
+  const { files, truncated } = pr.draft ? { files: [], truncated: false } : await listFiles(path, token);
+  const findings = evaluate(files);
+  const complete = !truncated && new Set(files.map(file => file.path)).size === pr.changed_files;
+  let commentId = input.commentId;
+  const comment = input.mode === "comments" && input.slug
+    ? await findComment(comments, token, input.slug, commentId)
+    : undefined;
+  const { data: current } = await github<Pull>(path, token);
+  if (!sameRevision(pr, current) || !input.current()) return { retry: true };
+  if (input.mode === "comments" && input.slug && comment !== null) {
+    const body = renderComment({ repository: "carbon-mine/canary", pr: number, head: pr.head.sha,
+      base: pr.base.sha, findings, complete, draft: pr.draft }, Boolean(comment));
+    if (body && body !== comment?.body) {
+      const target = comment ? repoPath + "/issues/comments/" + comment.id : comments;
+      const { data } = await github<Comment>(target, token, comment ? "PATCH" : "POST", { body });
+      commentId = data.id;
+    } else if (comment) {
+      commentId = comment.id;
+    }
+  }
+  return { head: pr.head.sha, findings, complete, commentId, closed: false };
+}

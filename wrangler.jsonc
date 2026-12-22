@@ -1,0 +1,23 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "carbon-mine-canary",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-22",
+  "workers_dev": true,
+  "preview_urls": false,
+  "durable_objects": {
+    "bindings": [{ "name": "REPOSITORY", "class_name": "RepositoryReview" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RepositoryReview"] }],
+  "triggers": { "crons": ["*/30 * * * *"] },
+  "vars": { "REVIEW_MODE": "shadow" },
+  "env": {
+    "staging": {
+      "name": "carbon-mine-canary-staging",
+      "durable_objects": {
+        "bindings": [{ "name": "REPOSITORY", "class_name": "RepositoryReview" }]
+      },
+      "vars": { "REVIEW_MODE": "shadow" }
+    }
+  }
+}

@@ -21,7 +21,9 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-      - name: Check repository guides and local links
-        run: node scripts/check-repository.mjs
+      - name: Install pinned dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Verify source and offline tests
+        run: npm run verify
       - name: Check whitespace in the latest change
         run: git diff-tree --root --check -r -m HEAD
