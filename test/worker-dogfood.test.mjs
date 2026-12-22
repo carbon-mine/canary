@@ -84,7 +84,7 @@ function send(id, payload = delivery, correctSignature = true, event = "pull_req
   const signature = createHmac('sha256', secret).update(correctSignature ? body : body + ' ').digest('hex');
   return testWorker.dispatchFetch('http://canary.invalid/github/webhook', {
     method:'POST', body, headers:{'x-hub-signature-256':'sha256='+signature,'x-github-event':event,
-      'x-github-delivery':'00000000-0000-0000-0000-00000000000'+id},
+      'x-github-delivery':'00000000-0000-0000-0000-'+String(id).padStart(12,'0')},
   });
 }
 async function until(predicate, message) {
