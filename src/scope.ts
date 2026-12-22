@@ -84,6 +84,20 @@ export function parseRepositoryPolicies(raw: string, reservedRepoId?: number): R
   return active;
 }
 
+/** Extra write authority is supplied by a Panel-only installation and one PR allowlist. */
+export function panelAdvisory(raw: string | undefined, scope: RepositoryScope, pr: number) {
+  if (!raw || !positiveId(pr) || scope.fullName !== "carbon-mine/carbonpanel") return;
+  let config;
+  try { config = object(JSON.parse(raw)); } catch { return; }
+  const { repositoryId, installationId, appId, appKey, appSlug, pullRequest } = config;
+  if (repositoryId !== scope.repositoryId || pullRequest !== pr ||
+      !positiveId(installationId) || installationId === scope.installationId ||
+      typeof appId !== "string" || !/^[1-9][0-9]*$/.test(appId) ||
+      typeof appKey !== "string" || !appKey.startsWith("-----BEGIN PRIVATE KEY-----") ||
+      typeof appSlug !== "string" || !/^carbon-canary-panel$/.test(appSlug)) return;
+  return { installationId, APP_ID: appId, APP_KEY: appKey, APP_SLUG: appSlug };
+}
+
 export function activeRepositories(env: Config): RepositoryScope[] {
   if (env.REVIEW_MODE === "disabled") return [];
   const repositoryId = Number(env.REPO_ID);

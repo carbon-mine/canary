@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { activeRepositories, parseRepositoryPolicies } from "../dist/scope.js";
+import { activeRepositories, panelAdvisory, parseRepositoryPolicies } from "../dist/scope.js";
 import { deliveryTarget, installationAccess } from "../dist/webhook.js";
 
 const entry = {
@@ -61,4 +61,17 @@ test("installation events affect only the named installation or matching reposit
     { installation, action: "added", repositories_added: [repo] }, scope), "resume");
   assert.equal(installationAccess("installation_repositories",
     { installation, action: "removed", repositories_removed: [{ ...repo, full_name: "carbon-mine/other" }] }, scope), undefined);
+});
+
+test("a separately installed publisher is usable only on the single approved Panel PR", () => {
+  const scope = { ...entry, fullName: "carbon-mine/carbonpanel" };
+  const config = { repositoryId: 19, installationId: 20, appId: "21",
+    appKey: "-----BEGIN PRIVATE KEY-----\nfixture", appSlug: "carbon-canary-panel", pullRequest: 42 };
+  const raw = JSON.stringify(config);
+  assert.equal(panelAdvisory(raw, scope, 42)?.installationId, 20);
+  assert.equal(panelAdvisory(raw, scope, 43), undefined);
+  assert.equal(panelAdvisory(raw, { ...scope, fullName: "carbon-mine/carbon-desktop" }, 42), undefined);
+  assert.equal(panelAdvisory(raw, { ...scope, repositoryId: 20 }, 42), undefined);
+  assert.equal(panelAdvisory(JSON.stringify({ ...config, installationId: 8 }), scope, 42), undefined);
+  assert.equal(panelAdvisory(undefined, scope, 42), undefined);
 });

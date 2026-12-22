@@ -1,6 +1,7 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
 import { createReadStream } from "node:fs";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { createInterface } from "node:readline";
 import { promisify } from "node:util";
 
@@ -73,9 +74,29 @@ export async function* assessmentCapture(input) {
 }
 
 async function main() {
-  if (process.argv[2] === "capture" && process.argv.length === 3) {
-    const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
-    for await (const record of assessmentCapture(input)) console.log(record);
+  if (process.argv[2] === "capture") {
+    const worker = process.argv[3];
+    if (process.argv.length > 4 || (worker && !/^carbon-mine-canary(?:-staging)?$/.test(worker))) {
+      throw new Error("Usage: node scripts/shadow-report.mjs capture [worker]");
+    }
+    const entry = fileURLToPath(new URL("../node_modules/wrangler/bin/wrangler.js", import.meta.url));
+    const tail = worker ? spawn(process.execPath, [entry, "tail", worker, "--format", "json",
+      "--search", "assessment"], { stdio: ["ignore", "pipe", "inherit"] }) : undefined;
+    const exit = tail && once(tail, "exit").catch(() => [1, null]);
+    const stop = () => tail?.kill();
+    if (tail) process.once("SIGINT", stop);
+    const input = createInterface({ input: tail?.stdout ?? process.stdin, crlfDelay: Infinity });
+    try {
+      for await (const record of assessmentCapture(input)) console.log(record);
+      if (exit) {
+        const [code, signal] = await exit;
+        if (code !== 0 && signal !== "SIGTERM") throw new Error("Wrangler tail ended unexpectedly");
+      }
+    } finally {
+      process.off("SIGINT", stop);
+      stop();
+      input.close();
+    }
     return;
   }
   const [repository, policy, capture] = process.argv.slice(2);
