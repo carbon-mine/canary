@@ -14,6 +14,7 @@ export type Env = Credentials & {
   DOGFOOD_PR?: string;
   REPOSITORY_POLICIES?: string;
   PANEL_ADVISORY?: string;
+  PANEL_ADVISORY_SCOPE?: string;
 };
 
 const MAX_BYTES = 1024 * 1024;
@@ -58,10 +59,13 @@ export default {
     catch { return new Response("Invalid JSON", { status: 400 }); }
     const repositories = activeRepositories(env);
     if (accessEvent) {
-      await Promise.all(repositories.map(async scope => {
+      const routed = await Promise.all(repositories.map(async scope => {
         const access = installationAccess(event, payload, scope);
-        if (access) await env.REPOSITORY.getByName(scope.stateKey).updateAccess(delivery, access);
+        if (!access) return;
+        await env.REPOSITORY.getByName(scope.stateKey).updateAccess(delivery, access);
+        return scope.fullName;
       }));
+      console.log(JSON.stringify({ event: "assessment_access_route", delivery, repositories: routed.filter(Boolean) }));
       return new Response(null, { status: 204 });
     }
     for (const scope of repositories) {

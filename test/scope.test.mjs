@@ -70,6 +70,9 @@ test("a separately installed publisher is usable only on the single approved Pan
   const raw = JSON.stringify(config);
   assert.equal(panelAdvisory(raw, scope, 42)?.installationId, 20);
   assert.equal(panelAdvisory(raw, scope, 43), undefined);
+  assert.equal(panelAdvisory(raw, scope, 43, "repository")?.installationId, 20);
+  assert.equal(panelAdvisory(raw, scope, 42, "shadow"), undefined);
+  assert.equal(panelAdvisory(raw, { ...scope, fullName: "carbon-mine/carbon-desktop" }, 42, "repository"), undefined);
   assert.equal(panelAdvisory(raw, { ...scope, fullName: "carbon-mine/carbon-desktop" }, 42), undefined);
   assert.equal(panelAdvisory(raw, { ...scope, repositoryId: 20 }, 42), undefined);
   assert.equal(panelAdvisory(JSON.stringify({ ...config, installationId: 8 }), scope, 42), undefined);

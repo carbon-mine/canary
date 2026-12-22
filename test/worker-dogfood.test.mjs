@@ -84,7 +84,7 @@ function send(id, payload = delivery, correctSignature = true, event = "pull_req
   const signature = createHmac('sha256', secret).update(correctSignature ? body : body + ' ').digest('hex');
   return testWorker.dispatchFetch('http://canary.invalid/github/webhook', {
     method:'POST', body, headers:{'x-hub-signature-256':'sha256='+signature,'x-github-event':event,
-      'x-github-delivery':'00000000-0000-0000-0000-00000000000'+id},
+      'x-github-delivery':'00000000-0000-0000-0000-'+String(id).padStart(12,'0')},
   });
 }
 async function until(predicate, message) {
@@ -129,6 +129,15 @@ test('the Worker authenticates, deduplicates and updates one advisory', { timeou
       repositories_added: [differentRepository.repository] };
     assert.equal((await send(8, addition, true, "installation_repositories")).status, 204);
     await until(() => scopedReads >= afterRemoval + 2, "Only the restored repository should reconcile");
+    const afterRestore = scopedReads;
+    assert.equal((await send(8, addition, true, "installation_repositories")).status, 204);
+    await until(() => scopedReads >= afterRestore + 2, "A signed resume redelivery may reconcile active access");
+    assert.equal((await send(9, removal, true, "installation_repositories")).status, 204);
+    const afterSecondRemoval = scopedReads;
+    assert.equal((await send(8, addition, true, "installation_repositories")).status, 204);
+    assert.equal((await send(10, differentRepository)).status, 204);
+    await delay(4500);
+    assert.equal(scopedReads, afterSecondRemoval, "An old resume cannot restore removed access");
     assert.deepEqual(writes, ["POST", "PATCH"]);
   } finally {
     await testWorker.dispose();

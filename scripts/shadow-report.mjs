@@ -63,6 +63,11 @@ export async function* assessmentCapture(input) {
         if (typeof message !== "string" || !message.startsWith("{")) continue;
         let entry;
         try { entry = JSON.parse(message); } catch { continue; }
+        if (entry?.event === "assessment_access_route") {
+          yield JSON.stringify({ event: entry.event, delivery: entry.delivery, repositories: entry.repositories,
+            observedAt: invocation.eventTimestamp });
+          continue;
+        }
         if (!["assessment", "assessment_retry", "assessment_stale"].includes(entry?.event)) continue;
         const { event, repository, policyRevision, pr, mode, head, base, draft, complete,
           filesRead, filesExpected, elapsedMs, rules } = entry;
