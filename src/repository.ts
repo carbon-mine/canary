@@ -92,7 +92,11 @@ export class RepositoryReview extends DurableObject<Env> {
         this.sql.exec("UPDATE jobs SET due=?,attempts=attempts+1 WHERE pr=? AND generation=?",
           Date.now() + delay, job.pr, job.generation);
         console.error(JSON.stringify({ event: "assessment_retry", pr: job.pr,
-          status: error instanceof GitHubError ? error.status : undefined, seconds: delay / 1000 }));
+          status: error instanceof GitHubError ? error.status : undefined,
+          endpoint: error instanceof GitHubError ? error.endpoint : undefined,
+          category: error instanceof GitHubError ? error.category : undefined,
+          acceptedPermissions: error instanceof GitHubError ? error.acceptedPermissions : undefined,
+          seconds: delay / 1000 }));
       }
     }
     await this.arm();
