@@ -2,9 +2,9 @@
 
 # canary
 
-canary is a pull request assistant for [Carbon Mine](https://github.com/carbon-mine). Its job is to help contributors spot changes that need a project owner's judgment.
+canary is Carbon Mine’s pull request bot. It helps maintainers review changes and gives contributors clear feedback on their pull requests.
 
-**Project status** — Rules-only pilot for the canary repository. The hosted app is intended for Carbon Mine repositories that are individually enabled.
+**Project status** — [Installable GitHub App](https://github.com/apps/carbon-canary) with a rules-only pilot on this repository. Carbon Mine operates the hosted instance.
 
 ## What canary will do
 
