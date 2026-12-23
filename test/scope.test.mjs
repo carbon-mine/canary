@@ -70,6 +70,7 @@ test("a separately installed publisher is usable only on the single approved Pan
   const raw = JSON.stringify(config);
   assert.equal(panelAdvisory(raw, scope, 42)?.installationId, 20);
   assert.equal(panelAdvisory(JSON.stringify({ ...config, appSlug: "canary-panel" }), scope, 42)?.APP_SLUG, "canary-panel");
+  assert.equal(panelAdvisory(JSON.stringify({ ...config, appSlug: "mine-canary" }), scope, 42)?.APP_SLUG, "mine-canary");
   assert.equal(panelAdvisory(JSON.stringify({ ...config, appSlug: "canary" }), scope, 42)?.APP_SLUG, "canary");
   assert.equal(panelAdvisory(JSON.stringify({ ...config, appSlug: "other-app" }), scope, 42), undefined);
   assert.equal(panelAdvisory(raw, scope, 43), undefined);

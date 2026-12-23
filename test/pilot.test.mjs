@@ -74,6 +74,20 @@ test("legacy rhetorical Panel prompts normalize to clear declarative copy", () =
   assert.doesNotMatch(mapped, /Does this change who can review/);
 });
 
+test("alwaysComment posts honest Checked notice on quiet PRs and Paused notice on drafts", () => {
+  const quiet = renderComment({ ...commentArgs, findings: [], alwaysComment: true }, false);
+  assert.match(quiet, /### canary · Checked — no flagged paths/);
+  assert.match(quiet, /Rules only check listed paths/);
+  assert.match(quiet, /readiness=ready/);
+  assert.match(quiet, /\/art\/canary\/cleared\.svg/);
+  assert.doesNotMatch(quiet, /no sensitivity issues/i);
+
+  const draft = renderComment({ ...commentArgs, findings: [], draft: true, alwaysComment: true }, false);
+  assert.match(draft, /### canary · Paused \(draft\)/);
+  assert.match(draft, /readiness=draft/);
+  assert.match(draft, /\/art\/canary\/draft\.svg/);
+});
+
 test("webhook verification fails on a changed payload and unknown scope", async () => {
   const text = '{"example":true}';
   const secret = "test fixture";

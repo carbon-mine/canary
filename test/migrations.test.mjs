@@ -212,13 +212,13 @@ test(
     const real = openRealWorker(persistDir, harness);
     try {
       const versionRes = await real.dispatchFetch("http://canary.invalid/version");
-      assert.deepEqual(await versionRes.json(), { currentSchemaVersion: 1 });
+      assert.deepEqual(await versionRes.json(), { currentSchemaVersion: 2 });
 
       const metricsRes = await real.dispatchFetch("http://canary.invalid/metrics");
       assert.equal(metricsRes.status, 200);
       const metrics = await metricsRes.json();
       assert.deepEqual(metrics, {
-        schemaVersion: 1,
+        schemaVersion: 2,
         paused: false,
         accessEpoch: 0,
         pendingJobs: 0,
@@ -239,7 +239,7 @@ test(
       const metaRows = await sqlExec(sqlTool, "SELECT id, version, updated_at FROM schema_meta");
       assert.equal(metaRows.length, 1);
       assert.equal(metaRows[0].id, 1);
-      assert.equal(metaRows[0].version, 1);
+      assert.equal(metaRows[0].version, 2);
       assert.equal(typeof metaRows[0].updated_at, "number");
     } finally {
       await sqlTool.dispose();
@@ -274,7 +274,7 @@ test(
       const metricsRes = await real1.dispatchFetch("http://canary.invalid/metrics");
       assert.equal(metricsRes.status, 200);
       assert.deepEqual(await metricsRes.json(), {
-        schemaVersion: 1,
+        schemaVersion: 2,
         paused: false,
         accessEpoch: 3,
         pendingJobs: 0,
@@ -290,7 +290,7 @@ test(
     try {
       const meta = await sqlExec(inspect1, "SELECT version, updated_at FROM schema_meta WHERE id = 1");
       assert.equal(meta.length, 1);
-      assert.equal(meta[0].version, 1);
+      assert.equal(meta[0].version, 2);
       firstUpdatedAt = meta[0].updated_at;
 
       const jobs = await sqlExec(inspect1, "SELECT pr, generation, due, comment FROM jobs WHERE pr = 42");
@@ -305,7 +305,7 @@ test(
       const metricsRes = await real2.dispatchFetch("http://canary.invalid/metrics");
       assert.equal(metricsRes.status, 200);
       assert.deepEqual(await metricsRes.json(), {
-        schemaVersion: 1,
+        schemaVersion: 2,
         paused: false,
         accessEpoch: 3,
         pendingJobs: 0,
@@ -320,7 +320,7 @@ test(
     const inspect2 = openSqlTool(persistDir, sqlDir);
     try {
       const meta = await sqlExec(inspect2, "SELECT version, updated_at FROM schema_meta WHERE id = 1");
-      assert.deepEqual(meta, [{ version: 1, updated_at: firstUpdatedAt }]);
+      assert.deepEqual(meta, [{ version: 2, updated_at: firstUpdatedAt }]);
 
       const jobs = await sqlExec(inspect2, "SELECT pr, generation, due, comment FROM jobs WHERE pr = 42");
       assert.deepEqual(jobs, [{ pr: 42, generation: 4, due: null, comment: 777 }]);
