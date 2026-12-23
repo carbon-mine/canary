@@ -422,9 +422,8 @@ export function renderComment(input: {
       lines.push("", "**Maintainers:** " + safeMaintainers.map(login => "@" + login).join(", "));
     }
     for (const finding of sortedFindings) {
-      const level = finding.sensitivity ?? "medium";
       const copy = describeFinding(finding);
-      lines.push("", "#### `" + SENSITIVITY_LABEL[level] + "` · " + copy.title);
+      lines.push("", "#### " + copy.title);
       if (copy.action) {
         lines.push("> " + copy.action);
       }
@@ -442,7 +441,7 @@ export function renderComment(input: {
           paths: visible,
           previousPaths: finding.previousPaths,
           changeByPath,
-          fileNotes: advisory?.fileNotes,
+          fileNotes: advisory?.source === "llm" ? advisory.fileNotes : undefined,
         }),
       );
       if (hidden.length > 0) {
@@ -536,7 +535,7 @@ export function renderComment(input: {
           paths: visibleOther,
           previousPaths: removedPaths,
           changeByPath,
-          fileNotes: advisory?.fileNotes,
+          fileNotes: advisory?.source === "llm" ? advisory.fileNotes : undefined,
         }),
       );
       if (remainingOther > 0) {

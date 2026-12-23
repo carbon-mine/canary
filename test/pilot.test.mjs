@@ -73,11 +73,12 @@ test("legacy rhetorical Panel prompts normalize to clear declarative copy", () =
         question: "Custom rule heading", action: "Check this specific detail." },
     ],
   }, false);
-  assert.match(mapped, /#### `HIGH` · CI & release workflows changed/);
+  assert.match(mapped, /#### CI & release workflows changed/);
   assert.match(mapped, /> Verify required checks, token permissions/);
-  assert.match(mapped, /#### `CRITICAL` · Authentication & access control changed/);
-  assert.match(mapped, /#### `MEDIUM` · Custom rule heading/);
+  assert.match(mapped, /#### Authentication & access control changed/);
+  assert.match(mapped, /#### Custom rule heading/);
   assert.match(mapped, /> Check this specific detail\./);
+  assert.doesNotMatch(mapped, /#### `(?:HIGH|CRITICAL|MEDIUM|LOW)` · /);
   assert.doesNotMatch(mapped, /Does this change who can review/);
 });
 
