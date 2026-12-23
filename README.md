@@ -70,6 +70,8 @@ npm run policy:check -- test/fixtures/repository-policies.json
 ## Documentation
 
 - [Architecture](docs/architecture.md) — system diagram, modules, and design invariants.
+- [Architecture decisions (ADRs)](docs/adr/README.md) — rationale for hosting and platform choices.
+- [Policy promotion](docs/policy-promotion.md) — activation records, self-policy protection, policy-only rollback, and onboarding defaults.
 - [Operator guide](docs/operations.md) — deployment, SVG endpoints, App naming, health checks, rollback runbook, and onboarding repositories.
 - [Contributing](CONTRIBUTING.md) — local checks, rule authoring, sensitivity levels, and PR workflow.
 - [Agent guide](AGENTS.md) — concise stack, module map, commands, and safety rules for coding agents.

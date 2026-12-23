@@ -69,8 +69,15 @@ const LIGHT_PALETTE: Palette = {
   pillBg: "#FFFFFF",
 };
 
+const DARK_GREEN = "#3fb950";
+const LIGHT_GREEN = "#1a7f37";
+
+function lightColor(color: string): string {
+  return color.toLowerCase() === DARK_GREEN ? LIGHT_GREEN : color;
+}
+
 const SENSITIVITY_META: Record<Sensitivity, { label: string; color: string; segments: number }> = {
-  none: { label: "NONE", color: "#3fb950", segments: 0 },
+  none: { label: "NONE", color: DARK_GREEN, segments: 0 },
   low: { label: "LOW", color: "#58a6ff", segments: 1 },
   medium: { label: "MEDIUM", color: "#d29922", segments: 2 },
   high: { label: "HIGH", color: "#db6d28", segments: 3 },
@@ -124,8 +131,8 @@ function escapeXml(value: string): string {
     .replaceAll("'", "&apos;");
 }
 
-function themeCss(palette: Palette, accent: string): string {
-  return [
+function themeCss(palette: Palette, accent: string, sensAccent?: string): string {
+  const rules = [
     `.card{fill:${palette.bg};stroke:${palette.border};stroke-width:1}`,
     `.divider{stroke:${palette.divider};stroke-width:1}`,
     `.title{fill:${palette.text}}`,
@@ -142,18 +149,30 @@ function themeCss(palette: Palette, accent: string): string {
     `.leaf{fill:${palette.leaf}}`,
     `.accent{fill:${accent}}`,
     `.accent-stroke{stroke:${accent}}`,
+    `.accent-pill{fill:${accent};fill-opacity:0.16;stroke:${accent};stroke-opacity:0.55;stroke-width:1}`,
+    `.ready-pill{fill:${accent};fill-opacity:0.14;stroke:${accent};stroke-opacity:0.6;stroke-width:1}`,
     `.halo{fill:${palette.body};opacity:0.10}`,
-  ].join("");
+  ];
+  if (sensAccent) {
+    rules.push(
+      `.sens-text{fill:${sensAccent}}`,
+      `.sens-badge{fill:${sensAccent};fill-opacity:0.18;stroke:${sensAccent};stroke-width:1}`,
+      `.sens-check{fill:none;stroke:${sensAccent};stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round}`,
+    );
+  }
+  return rules.join("");
 }
 
-function buildThemeStyle(theme: ArtTheme, accent: string, extraCss: string): string {
+function buildThemeStyle(theme: ArtTheme, accent: string, extraCss: string, sensAccent?: string): string {
+  const darkCss = themeCss(DARK_PALETTE, accent, sensAccent);
+  const lightCss = themeCss(LIGHT_PALETTE, lightColor(accent), sensAccent ? lightColor(sensAccent) : undefined);
   if (theme === "light") {
-    return `<style>${themeCss(LIGHT_PALETTE, accent)}${extraCss}</style>`;
+    return `<style>${lightCss}${extraCss}</style>`;
   }
   if (theme === "dark") {
-    return `<style>${themeCss(DARK_PALETTE, accent)}${extraCss}</style>`;
+    return `<style>${darkCss}${extraCss}</style>`;
   }
-  return `<style>${themeCss(DARK_PALETTE, accent)}@media (prefers-color-scheme: light){${themeCss(LIGHT_PALETTE, accent)}}${extraCss}</style>`;
+  return `<style>${darkCss}@media (prefers-color-scheme: light){${lightCss}}${extraCss}</style>`;
 }
 
 function renderSpan(cls: string, text: string): string {
@@ -385,8 +404,8 @@ export function renderCanaryArtSvg(options: {
     `<rect class="card" x="0.5" y="0.5" width="419" height="115" rx="10"/>`,
     `<circle class="accent dot-pulse" cx="18" cy="16" r="3.5"><animate attributeName="opacity" values="1;0.35;1" dur="1.6s" repeatCount="indefinite"/></circle>`,
     `<text x="28" y="20" class="title" font-family="${MONO_FONT}" font-size="11.5" font-weight="600">${headerLabel}</text>`,
-    `<rect x="336" y="7" width="70" height="18" rx="9" fill="${accent}" fill-opacity="0.16" stroke="${accent}" stroke-opacity="0.55" stroke-width="1"/>`,
-    `<text x="371" y="19.5" text-anchor="middle" fill="${accent}" font-family="${MONO_FONT}" font-size="9.5" font-weight="700" letter-spacing="0.06em">${badgeText}</text>`,
+    `<rect class="accent-pill" x="336" y="7" width="70" height="18" rx="9"/>`,
+    `<text x="371" y="19.5" text-anchor="middle" class="accent" font-family="${MONO_FONT}" font-size="9.5" font-weight="700" letter-spacing="0.06em">${badgeText}</text>`,
     `<line class="divider" x1="14" y1="30" x2="406" y2="30"/>`,
     `<g>`,
     `<ellipse class="halo" cx="108" cy="69" rx="44" ry="22"/>`,
@@ -428,18 +447,18 @@ function readinessMeta(
   }
 }
 
-function renderReadinessIcon(readiness: Readiness, color: string): string {
+function renderReadinessIcon(readiness: Readiness): string {
   switch (readiness) {
     case "ready":
-      return `<path d="M272 36.5l2.5 2.5 4.8-5" fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`;
+      return `<path d="M13.5 36.5l2.5 2.5 4.8-5" class="accent-stroke" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`;
     case "needs-review":
-      return `<text x="275.5" y="40.5" text-anchor="middle" fill="${color}" font-family="${MONO_FONT}" font-size="11.5" font-weight="700">!</text>`;
+      return `<text x="17" y="40.5" text-anchor="middle" class="accent" font-family="${MONO_FONT}" font-size="11.5" font-weight="700">!</text>`;
     case "draft":
-      return `<rect x="272.5" y="32.5" width="2" height="8" rx="0.8" fill="${color}"/><rect x="276.5" y="32.5" width="2" height="8" rx="0.8" fill="${color}"/>`;
+      return `<rect x="14" y="32.5" width="2" height="8" rx="0.8" class="accent"/><rect x="18" y="32.5" width="2" height="8" rx="0.8" class="accent"/>`;
     case "incomplete":
-      return `<text x="275.5" y="40.5" text-anchor="middle" fill="${color}" font-family="${MONO_FONT}" font-size="11" font-weight="700">?</text>`;
+      return `<text x="17" y="40.5" text-anchor="middle" class="accent" font-family="${MONO_FONT}" font-size="11" font-weight="700">?</text>`;
     case "pending":
-      return `<circle cx="275.5" cy="36.5" r="3.6" fill="none" stroke="${color}" stroke-width="1.6" stroke-dasharray="14 8"><animateTransform attributeName="transform" type="rotate" from="0 275.5 36.5" to="360 275.5 36.5" dur="1.4s" repeatCount="indefinite"/></circle>`;
+      return `<circle cx="17" cy="36.5" r="3.6" class="accent-stroke" fill="none" stroke-width="1.6" stroke-dasharray="14 8"><animateTransform attributeName="transform" type="rotate" from="0 17 36.5" to="360 17 36.5" dur="1.4s" repeatCount="indefinite"/></circle>`;
   }
 }
 
@@ -477,28 +496,36 @@ export function renderStatusStripSvg(options: {
   }
 
   const noneCheck = sensitivity === "none"
-    ? `<circle cx="151" cy="35" r="5" fill="#3fb950" fill-opacity="0.18" stroke="#3fb950" stroke-width="1"/><path d="M148.5 35l1.8 1.8 3.2-3.4" fill="none" stroke="#3fb950" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>`
+    ? `<circle class="sens-badge" cx="151" cy="35" r="5"/><path class="sens-check" d="M148.5 35l1.8 1.8 3.2-3.4"/>`
     : "";
   const sensTextX = sensitivity === "none" ? 161 : 147;
 
-  const readyFontSize = ready.label.length > 14 ? "9.5" : "10.5";
+  const pillX = 249;
+  const pillWidth = 195;
+  const readyFontSizeNum = ready.label.length > 14 ? 9.5 : 10.5;
+  const readyFontSize = String(readyFontSizeNum);
+  const prefixWidth = 27;
+  const approxTextWidth = ready.label.length * readyFontSizeNum * 0.63;
+  const groupX = Math.max(pillX + 10, pillX + (pillWidth - (prefixWidth + approxTextWidth)) / 2).toFixed(1);
   const ariaLabel = escapeXml(`canary status: sensitivity ${sens.label.toLowerCase()}, readiness ${ready.label.toLowerCase()}`);
 
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" width="460" height="58" viewBox="0 0 460 58" role="img" aria-label="${ariaLabel}">`,
     `<title>${ariaLabel}</title>`,
-    buildThemeStyle(theme, ready.color, extraCss),
+    buildThemeStyle(theme, ready.color, extraCss, sens.color),
     `<rect class="card" x="0.5" y="0.5" width="459" height="57" rx="10"/>`,
     `<text x="16" y="19" class="muted" font-family="${MONO_FONT}" font-size="9.5" font-weight="700" letter-spacing="0.08em">SENSITIVITY</text>`,
     ...segments,
     noneCheck,
-    `<text x="${sensTextX}" y="39.5" fill="${sens.color}" font-family="${MONO_FONT}" font-size="12" font-weight="700">${escapeXml(sens.label)}</text>`,
+    `<text x="${sensTextX}" y="39.5" class="sens-text" font-family="${MONO_FONT}" font-size="12" font-weight="700">${escapeXml(sens.label)}</text>`,
     `<line class="divider" x1="234" y1="10" x2="234" y2="48"/>`,
     `<text x="249" y="19" class="muted" font-family="${MONO_FONT}" font-size="9.5" font-weight="700" letter-spacing="0.08em">PR READINESS</text>`,
-    `<rect x="249" y="25" width="195" height="23" rx="11.5" fill="${ready.color}" fill-opacity="0.14" stroke="${ready.color}" stroke-opacity="0.6" stroke-width="1"/>`,
-    `<circle class="ready-dot" cx="262" cy="36.5" r="3.5" fill="${ready.color}"><animate attributeName="opacity" values="1;0.35;1" dur="1.5s" repeatCount="indefinite"/></circle>`,
-    renderReadinessIcon(readiness, ready.color),
-    `<text x="285" y="40" fill="${ready.color}" font-family="${MONO_FONT}" font-size="${readyFontSize}" font-weight="700" letter-spacing="0.03em">${escapeXml(ready.label)}</text>`,
+    `<rect class="ready-pill" x="${pillX}" y="25" width="${pillWidth}" height="23" rx="11.5"/>`,
+    `<g class="ready-group" transform="translate(${groupX}, 0)">`,
+    `<circle class="accent ready-dot" cx="3.5" cy="36.5" r="3.5"><animate attributeName="opacity" values="1;0.35;1" dur="1.5s" repeatCount="indefinite"/></circle>`,
+    renderReadinessIcon(readiness),
+    `<text x="27" y="40" class="accent" font-family="${MONO_FONT}" font-size="${readyFontSize}" font-weight="700" letter-spacing="0.03em">${escapeXml(ready.label)}</text>`,
+    `</g>`,
     `</svg>`,
   ].join("");
 }

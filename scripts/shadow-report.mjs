@@ -43,10 +43,19 @@ export async function shadowReport(input, { repository, policy, pulls }) {
       rules: entry.rules,
     });
   }
+  const assessments = [...matches.values()].sort((a, b) => a.number - b.number);
+  const withinCount = assessments.filter(item => item.elapsedMs <= 120_000).length;
+  const total = assessments.length;
+  const withinTwoMinutes = {
+    count: withinCount,
+    total,
+    fraction: total === 0 ? null : withinCount / total,
+  };
   return {
     repository, policy, comparedAt: new Date().toISOString(),
     openNonDraft: active.size, currentAssessments: matches.size, ...counters,
-    assessments: [...matches.values()].sort((a, b) => a.number - b.number),
+    withinTwoMinutes,
+    assessments,
   };
 }
 
