@@ -243,29 +243,34 @@ test("renderBannerSvg renders unified 640x112 animated hero banner across all st
   assert.match(firstQuiet, /CHECKED/);
 });
 
-test("renderStatusCardSvg renders full-width 540x112 card with radial risk gauge and no bird stage", () => {
+test("renderStatusCardSvg renders full-width 620x122 card with radial risk gauge and no bird stage", () => {
   const svg = renderStatusCardSvg({
     state: "flagged",
     sensitivity: "high",
     readiness: "needs-review",
     findingsCount: 2,
-    riskScore: 24,
+    riskScore: 100,
   });
-  assert.ok(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg" width="540" height="112" viewBox="0 0 540 112"'));
+  assert.ok(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg" width="620" height="122" viewBox="0 0 620 122"'));
   assert.ok(svg.endsWith("</svg>"));
   assert.doesNotMatch(svg, /class="stage"|<script|<foreignObject|owner review/i);
   assert.match(svg, /stroke-dasharray=/);
-  assert.match(svg, />24</);
+  assert.match(svg, />100</);
   assert.match(svg, /\/100/);
   assert.match(svg, /font-size="16"/);
   assert.match(svg, /NEEDS REVIEW \(2\)/);
   assertValidTagStructure(svg);
+
+  // risk=0 must not render a stray round-linecap arc dot at 12 o'clock.
+  const zero = renderStatusCardSvg({ state: "cleared", sensitivity: "none", readiness: "ready", riskScore: 0 });
+  assert.doesNotMatch(zero, /class="risk-arc"/);
+  assertValidTagStructure(zero);
 });
 
-test("renderPerchSvg renders panoramic 540x78 animated perch strip across all states", () => {
+test("renderPerchSvg renders panoramic 620x84 animated perch strip across all states", () => {
   for (const state of ART_STATES) {
     const svg = renderPerchSvg({ state, sensitivity: state === "flagged" ? "critical" : "none" });
-    assert.ok(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg" width="540" height="78" viewBox="0 0 540 78"'));
+    assert.ok(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg" width="620" height="84" viewBox="0 0 620 84"'));
     assert.ok(svg.endsWith("</svg>"));
     assert.doesNotMatch(svg, /<script|<foreignObject|owner review/i);
     assert.match(svg, /p-branch/);
