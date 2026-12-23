@@ -86,10 +86,10 @@ const SENSITIVITY_META: Record<Sensitivity, { label: string; color: string; segm
 
 const STATE_META: Record<ArtState, { label: string; badge: string; color: string; headline: string; subline: string }> = {
   flagged: {
-    label: "canary · owner review",
+    label: "canary · maintainer review",
     badge: "REVIEW",
     color: "#d29922",
-    headline: "owner review",
+    headline: "maintainer review",
     subline: "check flagged paths",
   },
   cleared: {
@@ -525,6 +525,142 @@ export function renderStatusStripSvg(options: {
     `<circle class="accent ready-dot" cx="3.5" cy="36.5" r="3.5"><animate attributeName="opacity" values="1;0.35;1" dur="1.5s" repeatCount="indefinite"/></circle>`,
     renderReadinessIcon(readiness),
     `<text x="27" y="40" class="accent" font-family="${MONO_FONT}" font-size="${readyFontSize}" font-weight="700" letter-spacing="0.03em">${escapeXml(ready.label)}</text>`,
+    `</g>`,
+    `</svg>`,
+  ].join("");
+}
+
+function bannerHeadline(state: ArtState, firstQuiet: boolean): string {
+  if (firstQuiet && state === "cleared") return "Checked — no flagged paths";
+  switch (state) {
+    case "flagged": return "Needs maintainer review";
+    case "cleared": return "Cleared";
+    case "draft": return "Paused (draft)";
+    case "incomplete": return "Incomplete check";
+    case "pending": return "Checking";
+  }
+}
+
+function bannerBadge(state: ArtState, firstQuiet: boolean): string {
+  if (firstQuiet && state === "cleared") return "CHECKED";
+  return STATE_META[state].badge;
+}
+
+/** Unified 640x112 hero banner combining the animated ASCII canary stage, sensitivity meter, and PR readiness pill. */
+export function renderBannerSvg(options: {
+  state: ArtState;
+  sensitivity: Sensitivity;
+  readiness: Readiness;
+  findingsCount?: number;
+  firstQuiet?: boolean;
+  theme?: ArtTheme;
+}): string {
+  const { state, sensitivity, readiness, findingsCount, firstQuiet = false, theme = "auto" } = options;
+  const sens = SENSITIVITY_META[sensitivity];
+  const ready = readinessMeta(readiness, sensitivity, findingsCount);
+  const timing = hopValuesForState(state);
+  const headline = bannerHeadline(state, firstQuiet);
+  const badge = bannerBadge(state, firstQuiet);
+  const badgeColor = state === "flagged" && sensitivity !== "none" ? sens.color : STATE_META[state].color;
+  const stageBgDark = "#121B20";
+  const stageBgLight = "#FFFFFF";
+  const outlineDark = "rgba(255,255,255,0.10)";
+  const outlineLight = "rgba(0,0,0,0.10)";
+
+  const darkBannerCss = [
+    `.banner-card{fill:${DARK_PALETTE.bg};stroke:${outlineDark};stroke-width:1}`,
+    `.stage{fill:${stageBgDark};stroke:${outlineDark};stroke-width:1}`,
+    `.badge-pill{fill:${badgeColor};fill-opacity:0.15;stroke:${badgeColor};stroke-opacity:0.55;stroke-width:1}`,
+    `.badge-text{fill:${badgeColor}}`,
+  ].join("");
+  const lightBannerCss = [
+    `.banner-card{fill:${LIGHT_PALETTE.bg};stroke:${outlineLight};stroke-width:1}`,
+    `.stage{fill:${stageBgLight};stroke:${outlineLight};stroke-width:1}`,
+    `.badge-pill{fill:${lightColor(badgeColor)};fill-opacity:0.12;stroke:${lightColor(badgeColor)};stroke-opacity:0.55;stroke-width:1}`,
+    `.badge-text{fill:${lightColor(badgeColor)}}`,
+  ].join("");
+  const bannerThemeCss = theme === "light"
+    ? lightBannerCss
+    : theme === "dark"
+      ? darkBannerCss
+      : `${darkBannerCss}@media (prefers-color-scheme: light){${lightBannerCss}}`;
+
+  const extraCss = [
+    bannerThemeCss,
+    `.frame{opacity:0}`,
+    `.f0{animation:cf0 ${timing.frameDur} steps(1,end) infinite}`,
+    `.f1{animation:cf1 ${timing.frameDur} steps(1,end) infinite}`,
+    `.f2{animation:cf2 ${timing.frameDur} steps(1,end) infinite}`,
+    `@keyframes cf0{0%,33.3%{opacity:1}33.4%,100%{opacity:0}}`,
+    `@keyframes cf1{0%,33.3%{opacity:0}33.4%,66.6%{opacity:1}66.7%,100%{opacity:0}}`,
+    `@keyframes cf2{0%,66.6%{opacity:0}66.7%,100%{opacity:1}}`,
+    `@keyframes segPulse{0%,100%{opacity:1}50%{opacity:0.45}}`,
+    `.seg-critical{animation:segPulse 1.1s ease-in-out infinite}`,
+    `@keyframes readyPulse{0%,100%{opacity:1}50%{opacity:0.35}}`,
+    `.ready-dot{animation:readyPulse 1.5s ease-in-out infinite}`,
+    `@media (prefers-reduced-motion: reduce){.frame{animation:none}.f0{opacity:1}.seg-critical,.ready-dot{animation:none}}`,
+  ].join("");
+
+  const segments: string[] = [];
+  for (let i = 0; i < 4; i++) {
+    const sx = 240 + i * 31;
+    if (i < sens.segments) {
+      const pulseClass = sensitivity === "critical" ? ` class="seg-critical"` : "";
+      const anim = sensitivity === "critical"
+        ? `<animate attributeName="opacity" values="1;0.45;1" dur="1.1s" begin="${(i * 0.14).toFixed(2)}s" repeatCount="indefinite"/>`
+        : "";
+      segments.push(`<rect x="${sx}" y="73" width="26" height="11" rx="3" fill="${sens.color}"${pulseClass}>${anim}</rect>`);
+    } else {
+      segments.push(`<rect class="track" x="${sx}" y="73" width="26" height="11" rx="3"/>`);
+    }
+  }
+
+  const noneCheck = sensitivity === "none"
+    ? `<circle class="sens-badge" cx="371" cy="78.5" r="5"/><path class="sens-check" d="M368.5 78.5l1.8 1.8 3.2-3.4"/>`
+    : "";
+  const sensTextX = sensitivity === "none" ? 381 : 368;
+
+  const pillX = 450;
+  const pillWidth = 172;
+  const readyFontSizeNum = ready.label.length > 14 ? 9.5 : 10.5;
+  const prefixWidth = 27;
+  const approxTextWidth = ready.label.length * readyFontSizeNum * 0.62;
+  const groupX = Math.max(pillX + 10, pillX + (pillWidth - (prefixWidth + approxTextWidth)) / 2).toFixed(1);
+
+  const badgeWidth = Math.max(66, Math.round(badge.length * 7.2 + 22));
+  const badgeX = 622 - badgeWidth;
+  const ariaLabel = escapeXml(`canary: ${headline} — sensitivity ${sens.label.toLowerCase()}, readiness ${ready.label.toLowerCase()}`);
+
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="112" viewBox="0 0 640 112" role="img" aria-label="${ariaLabel}">`,
+    `<title>${ariaLabel}</title>`,
+    buildThemeStyle(theme, ready.color, extraCss, sens.color),
+    `<rect class="banner-card" x="0.5" y="0.5" width="639" height="111" rx="12"/>`,
+    `<rect class="stage" x="10" y="10" width="212" height="92" rx="7"/>`,
+    `<g transform="translate(8, -10)">`,
+    `<ellipse class="halo" cx="108" cy="69" rx="44" ry="22"/>`,
+    `<g>`,
+    `<animateTransform attributeName="transform" type="translate" values="${timing.values}" dur="${timing.dur}" repeatCount="indefinite"/>`,
+    renderCanaryFrames(state),
+    `</g>`,
+    `<text x="20" y="103" xml:space="preserve" font-family="${MONO_FONT}" font-size="13"><tspan class="leaf">~</tspan><tspan class="branch">=====o=====o=====</tspan><tspan class="leaf">\\/</tspan></text>`,
+    `</g>`,
+    `<circle class="badge-text ready-dot" cx="246" cy="27.5" r="3.8"><animate attributeName="opacity" values="1;0.35;1" dur="1.6s" repeatCount="indefinite"/></circle>`,
+    `<text x="257" y="32" font-family="${MONO_FONT}" font-size="13.5" font-weight="700"><tspan class="title">canary</tspan><tspan class="muted"> · </tspan><tspan class="title" font-weight="600" font-size="12.5">${escapeXml(headline)}</tspan></text>`,
+    `<rect class="badge-pill" x="${badgeX}" y="18" width="${badgeWidth}" height="19" rx="9.5"/>`,
+    `<text x="${(badgeX + badgeWidth / 2).toFixed(1)}" y="31" text-anchor="middle" class="badge-text" font-family="${MONO_FONT}" font-size="9.5" font-weight="700" letter-spacing="0.06em">${escapeXml(badge)}</text>`,
+    `<line class="divider" x1="240" y1="45" x2="622" y2="45"/>`,
+    `<text x="240" y="63" class="muted" font-family="${MONO_FONT}" font-size="9.5" font-weight="700" letter-spacing="0.08em">SENSITIVITY</text>`,
+    ...segments,
+    noneCheck,
+    `<text x="${sensTextX}" y="82.5" class="sens-text" font-family="${MONO_FONT}" font-size="11.5" font-weight="700">${escapeXml(sens.label)}</text>`,
+    `<line class="divider" x1="434" y1="54" x2="434" y2="96"/>`,
+    `<text x="${pillX}" y="63" class="muted" font-family="${MONO_FONT}" font-size="9.5" font-weight="700" letter-spacing="0.08em">PR READINESS</text>`,
+    `<rect class="ready-pill" x="${pillX}" y="67" width="${pillWidth}" height="24" rx="12"/>`,
+    `<g class="ready-group" transform="translate(${groupX}, 42)">`,
+    `<circle class="accent ready-dot" cx="3.5" cy="36.5" r="3.5"><animate attributeName="opacity" values="1;0.35;1" dur="1.5s" repeatCount="indefinite"/></circle>`,
+    renderReadinessIcon(readiness),
+    `<text x="27" y="40" class="accent" font-family="${MONO_FONT}" font-size="${readyFontSizeNum}" font-weight="700" letter-spacing="0.03em">${escapeXml(ready.label)}</text>`,
     `</g>`,
     `</svg>`,
   ].join("");

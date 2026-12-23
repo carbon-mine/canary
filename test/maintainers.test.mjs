@@ -57,7 +57,7 @@ test("renderComment displays trusted maintainer PR status and tags other maintai
     authorLogin: "alice",
   }, false);
   assert.match(flagged, /Trusted maintainer PR \(`alice`\)/);
-  assert.match(flagged, /Maintainers: @bob, @charlie/);
+  assert.match(flagged, /\*\*Maintainers:\*\* @bob, @charlie/);
   assert.doesNotMatch(flagged, /@not|@x/);
 
   const cleared = renderComment({
@@ -105,7 +105,7 @@ test("assessPull fetches collaborators dynamically, falls back cleanly on 403, a
   assert.equal(result.authorTrusted, true);
   assert.equal(result.maintainersCount, 2);
   assert.match(postedBody, /Trusted maintainer PR \(`alice`\)/);
-  assert.match(postedBody, /Maintainers: @bob/);
+  assert.match(postedBody, /\*\*Maintainers:\*\* @bob/);
   assert.doesNotMatch(postedBody, /@alice|@carol/);
 
   collabStatus = 403;

@@ -3,7 +3,7 @@ import type { Credentials } from "./github.js";
 import { activeRepositories } from "./scope.js";
 import { deliveryTarget, installationAccess, validSignature } from "./webhook.js";
 import {
-  ART_STATES, artHeaders, READINESS_STATES, renderCanaryArtSvg, renderStatusStripSvg, SENSITIVITY_LEVELS,
+  ART_STATES, artHeaders, READINESS_STATES, renderBannerSvg, renderCanaryArtSvg, renderStatusStripSvg, SENSITIVITY_LEVELS,
   type ArtState, type ArtTheme, type Readiness, type Sensitivity,
 } from "./art.js";
 export { RepositoryReview } from "./repository.js";
@@ -77,6 +77,21 @@ export default {
       const svg = renderCanaryArtSvg({
         state: state as ArtState,
         sensitivity: pickSensitivity(url.searchParams.get("sensitivity"), state === "flagged" ? "high" : "none"),
+        theme: pickTheme(url.searchParams.get("theme")),
+      });
+      return new Response(svg, { status: 200, headers: artHeaders() });
+    }
+    if (request.method === "GET" && pathname === "/art/banner.svg") {
+      const rawState = url.searchParams.get("state") ?? "cleared";
+      const state = (ART_STATES as readonly string[]).includes(rawState) ? (rawState as ArtState) : "cleared";
+      const rawCount = Number(url.searchParams.get("findings") ?? "0");
+      const findingsCount = Number.isSafeInteger(rawCount) && rawCount > 0 ? Math.min(rawCount, 999) : 0;
+      const svg = renderBannerSvg({
+        state,
+        sensitivity: pickSensitivity(url.searchParams.get("sensitivity"), state === "flagged" ? "high" : "none"),
+        readiness: pickReadiness(url.searchParams.get("readiness"), state === "flagged" ? "needs-review" : "ready"),
+        findingsCount,
+        firstQuiet: url.searchParams.get("firstQuiet") === "1",
         theme: pickTheme(url.searchParams.get("theme")),
       });
       return new Response(svg, { status: 200, headers: artHeaders() });

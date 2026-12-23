@@ -3,6 +3,7 @@ import { isValidLogin, normalizeMaintainers } from "./maintainers.js";
 
 export const marker = "<!-- carbon-mine-canary:review:v1 -->";
 export const DEFAULT_ART_BASE_URL = "https://carbon-mine-canary.naphadeatharv.workers.dev";
+const VISIBLE_FILES_PER_FINDING = 5;
 
 const SENSITIVITY_RANK: Record<Sensitivity, number> = {
   critical: 4,
@@ -21,7 +22,7 @@ const SENSITIVITY_LABEL: Record<Sensitivity, string> = {
 };
 
 const READINESS_TITLE: Record<Readiness, string> = {
-  "needs-review": "Needs owner review",
+  "needs-review": "Needs maintainer review",
   ready: "Cleared",
   draft: "Paused (draft)",
   incomplete: "Incomplete check",
@@ -62,7 +63,7 @@ function encodePath(path: string) {
 }
 
 function safeCode(path: string) {
-  return "<code>" + path.replace(/[\p{C}]/gu, "").replace(/[&<>`@]/g, char =>
+  return "<code>" + path.replace(/[\p{C}]/gu, "").replace(/[&<>`@|]/g, char =>
     "&#" + char.charCodeAt(0) + ";") + "</code>";
 }
 
@@ -99,6 +100,13 @@ function plainBird(state: "flagged" | "cleared" | "draft" | "incomplete" | "pend
     case "incomplete": return [" (o> ?", "-/_)--"];
     case "pending": return ["  (o> ..", "--/_)---"];
   }
+}
+
+function fileRow(repository: string, base: string, head: string, compareUrl: string, path: string, previous: boolean): string {
+  const revision = previous ? base : head;
+  const label = previous ? "Base file" : "File";
+  const location = "https://github.com/" + repository + "/blob/" + revision + "/" + encodePath(path);
+  return "| " + safeCode(path) + " | [Diff](" + compareUrl + ") · [" + label + "](" + location + ") |";
 }
 
 export function renderComment(input: {
@@ -142,7 +150,7 @@ export function renderComment(input: {
   const summary = input.draft
     ? "Paused while this PR is a draft. Mark it ready for review to re-check."
     : sortedFindings.length > 0
-      ? "Touches sensitive files — please verify the flagged areas below before merging."
+      ? "Sensitive paths changed — verify the flagged areas below before merging."
       : input.complete
         ? (firstQuiet
           ? "No files matched this repository's sensitivity rules in this revision. Rules only check listed paths — reviewers should still check logic and security."
@@ -153,73 +161,71 @@ export function renderComment(input: {
             : "") +
           ". Check the remaining changed files manually.";
 
-  const lines: string[] = [
-    marker,
-    "### canary · " + title,
-    "",
-  ];
+  const lines: string[] = [marker];
 
   if (input.plain) {
     lines.push(
+      "### canary · " + title,
+      "",
       "**Sensitivity:** `" + sensitivityBarText(sensitivity) + "` · **PR Readiness:** `" + readinessText(readiness) + "`",
       "",
       summary,
-      "",
-      "Revision: [" + shortHead + "](" + commitUrl + ")",
     );
   } else {
     const baseUrl = safeBaseUrl(input.artBaseUrl);
-    const statusUrl = baseUrl + "/art/status.svg?sensitivity=" + encodeURIComponent(sensitivity) +
+    const bannerUrl = baseUrl + "/art/banner.svg?state=" + encodeURIComponent(artState) +
+      "&sensitivity=" + encodeURIComponent(sensitivity) +
       "&readiness=" + encodeURIComponent(readiness) +
-      "&findings=" + encodeURIComponent(String(sortedFindings.length));
-    const birdUrl = baseUrl + "/art/canary/" + encodeURIComponent(artState) + ".svg?sensitivity=" + encodeURIComponent(sensitivity);
-    const statusAlt = "Sensitivity: " + SENSITIVITY_LABEL[sensitivity] + " | PR Readiness: " + readinessText(readiness);
-    const birdAlt = "canary animated status: " + title;
+      "&findings=" + encodeURIComponent(String(sortedFindings.length)) +
+      (firstQuiet ? "&firstQuiet=1" : "");
+    const bannerAlt = "canary · " + title + " — Sensitivity: " + SENSITIVITY_LABEL[sensitivity] +
+      " | PR Readiness: " + readinessText(readiness);
     lines.push(
-      "<img src=\"" + statusUrl + "\" alt=\"" + statusAlt + "\" width=\"460\" />",
+      "<img src=\"" + bannerUrl + "\" alt=\"" + bannerAlt + "\" width=\"640\" />",
       "",
       summary,
-      "",
-      "Revision: [" + shortHead + "](" + commitUrl + ") · Sensitivity: **" + SENSITIVITY_LABEL[sensitivity] + "** · Readiness: **" + readinessText(readiness) + "**",
-      "",
-      "<img src=\"" + birdUrl + "\" alt=\"" + birdAlt + "\" width=\"420\" />",
     );
   }
 
   if (!input.draft && sortedFindings.length > 0) {
     const safeMaintainers = normalizeMaintainers(input.maintainers ?? []);
-    if (safeMaintainers.length > 0 || input.authorTrusted) {
-      const bits: string[] = [];
-      if (input.authorTrusted) {
-        const author = isValidLogin(input.authorLogin) ? "`" + input.authorLogin + "`" : "Author";
-        bits.push("Trusted maintainer PR (" + author + ")");
-      }
-      if (safeMaintainers.length > 0) {
-        bits.push("Maintainers: " + safeMaintainers.map(login => "@" + login).join(", "));
-      }
-      lines.push("", bits.join(" · "));
+    if (safeMaintainers.length > 0) {
+      lines.push("", "**Maintainers:** " + safeMaintainers.map(login => "@" + login).join(", "));
     }
-    lines.push("", "#### What to check");
     for (const finding of sortedFindings) {
       const level = finding.sensitivity ?? "medium";
       const copy = describeFinding(finding);
-      lines.push("", "- **[" + SENSITIVITY_LABEL[level] + "] " + copy.title + "**");
+      lines.push("", "#### `" + SENSITIVITY_LABEL[level] + "` · " + copy.title);
       if (copy.action) {
-        lines.push("  - *Check:* " + copy.action);
+        lines.push("> " + copy.action);
       }
-      for (const path of finding.paths.slice(0, 8)) {
-        const previous = finding.previousPaths?.includes(path);
-        const revision = previous ? input.base : input.head;
-        const label = previous ? "Base file" : "Current file";
-        const location = "https://github.com/" + input.repository + "/blob/" + revision + "/" + encodePath(path);
-        lines.push("  - " + safeCode(path) + " · [View diff](" + compareUrl + ") · [" + label + "](" + location + ")");
+      const visible = finding.paths.slice(0, VISIBLE_FILES_PER_FINDING);
+      const hidden = finding.paths.slice(VISIBLE_FILES_PER_FINDING);
+      lines.push("", "| File | Inspect |", "| --- | --- |");
+      for (const path of visible) {
+        lines.push(fileRow(input.repository, input.base, input.head, compareUrl, path, Boolean(finding.previousPaths?.includes(path))));
       }
-      if (finding.paths.length > 8) {
-        lines.push("  - *" + (finding.paths.length - 8) + " more matching paths*");
+      if (hidden.length > 0) {
+        const overflow = hidden.slice(0, 20);
+        const remaining = hidden.length - overflow.length;
+        lines.push(
+          "",
+          "<details><summary>Show " + hidden.length + " more matching " + (hidden.length === 1 ? "file" : "files") + "</summary>",
+          "",
+          "| File | Inspect |",
+          "| --- | --- |",
+        );
+        for (const path of overflow) {
+          lines.push(fileRow(input.repository, input.base, input.head, compareUrl, path, Boolean(finding.previousPaths?.includes(path))));
+        }
+        if (remaining > 0) {
+          lines.push("", "_" + remaining + " additional matching paths omitted._");
+        }
+        lines.push("", "</details>");
       }
     }
     if (!input.complete) {
-      lines.push("", "> **Note:** GitHub did not return the full changed-file list. Please check the remaining files manually.");
+      lines.push("", "> **Note:** GitHub did not return the full changed-file list. Check the remaining files manually.");
     }
   }
 
@@ -227,9 +233,16 @@ export function renderComment(input: {
     lines.push("", "```text", ...plainBird(artState), "```");
   }
 
-  lines.push(
-    "",
-    "<sub>Advisories are informational — GitHub branch rules and checks govern merging. Reply here if a flag doesn't apply.</sub>",
-  );
+  const footerBits = [
+    "canary",
+    "[`" + shortHead + "`](" + commitUrl + ")",
+  ];
+  if (input.authorTrusted) {
+    const author = isValidLogin(input.authorLogin) ? "`" + input.authorLogin + "`" : "verified";
+    footerBits.push("Trusted maintainer PR (" + author + ")");
+  }
+  footerBits.push("Advisory only — GitHub checks and branch rules govern merging. Reply if a flag doesn't apply.");
+
+  lines.push("", "---", "<sub>" + footerBits.join(" · ") + "</sub>");
   return lines.join("\n");
 }
