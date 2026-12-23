@@ -116,10 +116,13 @@ export function renderComment(input: {
   maintainers?: readonly string[];
   authorTrusted?: boolean;
   authorLogin?: string;
+  alwaysComment?: boolean;
 }, existing: boolean): string | undefined {
   const panel = input.repository === "carbon-mine/carbonpanel";
-  if (panel && !existing && !input.complete) return;
-  if ((input.draft || !input.findings.length) && !existing && (input.draft || input.complete)) return;
+  if (!input.alwaysComment) {
+    if (panel && !existing && !input.complete) return;
+    if ((input.draft || !input.findings.length) && !existing && (input.draft || input.complete)) return;
+  }
 
   const sortedFindings = [...input.findings].sort((a, b) => {
     const sa = SENSITIVITY_RANK[a.sensitivity ?? "medium"];
@@ -134,13 +137,16 @@ export function renderComment(input: {
   const commitUrl = "https://github.com/" + input.repository + "/pull/" + input.pr + "/commits/" + input.head;
   const compareUrl = "https://github.com/" + input.repository + "/compare/" + input.base + "..." + input.head;
 
-  const title = READINESS_TITLE[readiness];
+  const firstQuiet = !input.draft && sortedFindings.length === 0 && input.complete && !existing;
+  const title = firstQuiet ? "Checked — no flagged paths" : READINESS_TITLE[readiness];
   const summary = input.draft
     ? "Paused while this PR is a draft. Mark it ready for review to re-check."
     : sortedFindings.length > 0
       ? "Touches sensitive files — please verify the flagged areas below before merging."
       : input.complete
-        ? "All clear — no sensitive files remain in this revision."
+        ? (firstQuiet
+          ? "No files matched this repository's sensitivity rules in this revision. Rules only check listed paths — reviewers should still check logic and security."
+          : "All clear — no sensitive files remain in this revision.")
         : "Could not read the full changed-file list" +
           (input.filesRead !== undefined && input.filesExpected !== undefined
             ? " (" + input.filesRead + " of " + input.filesExpected + " files)"

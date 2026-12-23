@@ -70,13 +70,20 @@ export async function github<T>(
   return { data: await response.json<T>(), next: response.headers.get("link")?.includes('rel="next"') ?? false };
 }
 
-export async function installationToken(env: Credentials, installation: number, repoId: number,
-  access: "read" | "write") {
+export async function installationTokenDetails(env: Credentials, installation: number, repoId: number,
+  access: "read" | "write"): Promise<{ token: string; expiresAt: number }> {
   if (!env.APP_ID || !env.APP_KEY) throw new Error("GitHub App credentials are unset");
   const jwt = await appJwt(env.APP_ID, env.APP_KEY);
-  const { data } = await github<{ token: string }>("/app/installations/" + installation + "/access_tokens",
+  const { data } = await github<{ token: string; expires_at?: string }>("/app/installations/" + installation + "/access_tokens",
     jwt, "POST", { repository_ids: [repoId], permissions: { pull_requests: access, metadata: "read" } });
-  return data.token;
+  const parsedExpiry = data.expires_at ? Date.parse(data.expires_at) : NaN;
+  const expiresAt = Number.isFinite(parsedExpiry) ? parsedExpiry : Date.now() + 50 * 60_000;
+  return { token: data.token, expiresAt };
+}
+
+export async function installationToken(env: Credentials, installation: number, repoId: number,
+  access: "read" | "write") {
+  return (await installationTokenDetails(env, installation, repoId, access)).token;
 }
 
 export type Pull = {
@@ -161,7 +168,9 @@ export async function assessPull(input: {
   slug?: string; appId?: string; commentId?: number;
   artBaseUrl?: string; plain?: boolean;
   configuredMaintainers?: readonly string[];
+  cachedMaintainers?: readonly string[];
   tagMaintainers?: boolean;
+  alwaysComment?: boolean;
   current: () => boolean;
 }) {
   const { token, number, repository } = input;
@@ -169,17 +178,26 @@ export async function assessPull(input: {
   const path = repoPath + "/pulls/" + number;
   const comments = repoPath + "/issues/" + number + "/comments";
   const { data: pr } = await github<Pull>(path, token);
-  if (pr.state !== "open") return { closed: true, findings: [], complete: true };
-  if (!input.current()) return { retry: true };
+  if (pr.state !== "open") return { closed: true as const, findings: [], complete: true };
+  if (!input.current()) return { retry: true as const };
   const inventory = pr.draft ? { files: [], truncated: false } : await listFiles(path, token, input.current);
-  if (!inventory) return { retry: true };
+  if (!inventory) return { retry: true as const };
   const { files, truncated } = inventory;
   const findings = evaluate(files, input.policy);
   const complete = !truncated && new Set(files.map(file => file.path)).size === pr.changed_files;
   const authorLogin = pr.user?.login;
-  const trustedMaintainers = !pr.draft && (findings.length > 0 || input.mode === "shadow")
-    ? await listMaintainers(repoPath, token, input.configuredMaintainers)
-    : resolveTrustedMaintainers({ configured: input.configuredMaintainers });
+  let trustedMaintainers: string[];
+  let fetchedMaintainers: string[] | undefined;
+  if (input.cachedMaintainers !== undefined) {
+    trustedMaintainers = resolveTrustedMaintainers({
+      configured: [...input.cachedMaintainers, ...(input.configuredMaintainers ?? [])],
+    });
+  } else if (!pr.draft && (findings.length > 0 || input.mode === "shadow")) {
+    fetchedMaintainers = await listMaintainers(repoPath, token, input.configuredMaintainers);
+    trustedMaintainers = fetchedMaintainers;
+  } else {
+    trustedMaintainers = resolveTrustedMaintainers({ configured: input.configuredMaintainers });
+  }
   const authorTrusted = isTrustedAuthor(authorLogin, trustedMaintainers);
   const taggedMaintainers = findings.length > 0 && !pr.draft
     ? maintainersToTag({
@@ -193,7 +211,7 @@ export async function assessPull(input: {
     ? await findComment(repoPath, comments, token, { slug: input.slug, appId: input.appId }, commentId)
     : undefined;
   const { data: current } = await github<Pull>(path, token);
-  if (!sameRevision(pr, current) || !input.current()) return { retry: true };
+  if (!sameRevision(pr, current) || !input.current()) return { retry: true as const };
   if (input.mode === "comments" && input.slug && comment !== null) {
     const body = renderComment({ repository, pr: number, head: pr.head.sha,
       base: pr.base.sha, findings, complete, draft: pr.draft,
@@ -202,20 +220,22 @@ export async function assessPull(input: {
       maintainers: taggedMaintainers,
       authorTrusted,
       authorLogin,
+      alwaysComment: input.alwaysComment,
     }, Boolean(comment));
     if (body && body !== comment?.body) {
       const target = comment ? repoPath + "/issues/comments/" + comment.id : comments;
       const { data } = await github<Comment>(target, token, comment ? "PATCH" : "POST", { body });
       commentId = data.id;
       const { data: publishedRevision } = await github<Pull>(path, token);
-      if (!sameRevision(pr, publishedRevision) || !input.current()) return { retry: true, commentId };
+      if (!sameRevision(pr, publishedRevision) || !input.current()) return { retry: true as const, commentId };
     } else if (comment) {
       commentId = comment.id;
     }
   }
   return {
-    head: pr.head.sha, base: pr.base.sha, draft: pr.draft, filesRead: files.length,
-    filesExpected: pr.changed_files, findings, complete, commentId, closed: false,
+    head: pr.head.sha, base: pr.base.sha, baseRef: pr.base.ref, draft: pr.draft, filesRead: files.length,
+    filesExpected: pr.changed_files, findings, complete, commentId, closed: false as const, retry: false as const,
     authorTrusted, maintainersCount: trustedMaintainers.length,
+    ...(fetchedMaintainers !== undefined ? { fetchedMaintainers } : {}),
   };
 }

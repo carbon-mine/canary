@@ -21,6 +21,7 @@ export type Env = Credentials & {
   PANEL_ADVISORY_SCOPE?: string;
   CANARY_ART_BASE_URL?: string;
   CANARY_PLAIN_COMMENTS?: string;
+  ALWAYS_COMMENT?: string;
 };
 
 const MAX_BYTES = 1024 * 1024;
@@ -67,6 +68,7 @@ export default {
         mode: env.REVIEW_MODE ?? "shadow",
         panelAdvisoryScope: env.PANEL_ADVISORY_SCOPE ?? "designated-pr",
         artEnabled: env.CANARY_PLAIN_COMMENTS !== "1",
+        alwaysComment: env.ALWAYS_COMMENT === "1",
       });
     }
     if (request.method === "GET" && pathname.startsWith("/art/canary/") && pathname.endsWith(".svg")) {

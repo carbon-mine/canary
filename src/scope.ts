@@ -31,7 +31,7 @@ function object(value: unknown): Record<string, unknown> {
 }
 
 const VALID_SENSITIVITIES = new Set(["critical", "high", "medium", "low"]);
-const VALID_APP_SLUGS = new Set(["canary", "carbon-canary", "canary-panel", "carbon-canary-panel"]);
+const VALID_APP_SLUGS = new Set(["canary", "carbon-canary", "canary-panel", "carbon-canary-panel", "mine-canary"]);
 
 function safeRelativePath(value: unknown): value is string {
   return typeof value === "string" && value.length > 0 && value.length <= 256 &&

@@ -17,6 +17,7 @@ let comment;
 const writes = [];
 let pullReads = 0;
 let scopedReads = 0;
+let shadowListings = 0;
 const bundle = process.env.CANARY_WORKER_BUNDLE;
 const modulesRoot = bundle ? dirname(resolve(bundle)) : resolve('dist');
 const modules = bundle ? [basename(bundle)] :
@@ -58,7 +59,10 @@ const testWorker = new Miniflare(convertV4MiniflareOptions({ workers: [{ name: '
         return Response.json({ ...pull, head: { sha: "e".repeat(40) } });
       }
       if (pathname.endsWith("/files")) return Response.json([{ filename: "docs/example.md" }]);
-      if (pathname.endsWith("/pulls")) return Response.json([{ number }]);
+      if (pathname.endsWith("/pulls")) {
+        shadowListings++;
+        return Response.json([{ number, draft: false, head: { sha: "e".repeat(40) }, base: { sha: base, ref: "main" } }]);
+      }
       throw new Error("Unexpected shadow call " + pathname);
     }
     assert.equal(req.headers.get('authorization'), 'Bearer test-installation-token');
@@ -145,8 +149,11 @@ test('the Worker authenticates, deduplicates and updates one advisory', { timeou
     assert.equal((await send(8, addition, true, "installation_repositories")).status, 204);
     await until(() => scopedReads >= afterRemoval + 2, "Only the restored repository should reconcile");
     const afterRestore = scopedReads;
+    const listingsBefore = shadowListings;
     assert.equal((await send(8, addition, true, "installation_repositories")).status, 204);
-    await until(() => scopedReads >= afterRestore + 2, "A signed resume redelivery may reconcile active access");
+    await until(() => shadowListings >= listingsBefore + 1, "A signed resume redelivery may reconcile active access");
+    await delay(1000);
+    assert.equal(scopedReads, afterRestore, "Reconcile skips re-reading unchanged PR revisions");
     assert.equal((await send(9, removal, true, "installation_repositories")).status, 204);
     const afterSecondRemoval = scopedReads;
     assert.equal((await send(8, addition, true, "installation_repositories")).status, 204);
