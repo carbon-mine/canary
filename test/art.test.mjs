@@ -5,6 +5,7 @@ import {
   READINESS_STATES,
   SENSITIVITY_LEVELS,
   artHeaders,
+  renderBannerSvg,
   renderCanaryArtSvg,
   renderStatusStripSvg,
 } from "../dist/art.js";
@@ -52,7 +53,7 @@ test("artHeaders returns safe cacheable SVG headers with nosniff and CSP", () =>
 
 test("all ART_STATES render valid animated canary ASCII SVGs with official palette", () => {
   const expectedLabels = {
-    flagged: "canary · owner review",
+    flagged: "canary · maintainer review",
     cleared: "canary · all clear",
     draft: "canary · paused (draft)",
     incomplete: "canary · partial check",
@@ -213,4 +214,29 @@ test("status strip centers dot, icon, and label inside the PR READINESS pill", (
   assert.ok(reviewX > 259 && reviewX < readyX, `longer label should shift left relative to READY (got ${reviewX} vs ${readyX})`);
   assert.match(ready, /<circle class="accent ready-dot" cx="3\.5" cy="36\.5"/, "dot should use local group coordinates");
   assert.match(ready, /<text x="27" y="40" class="accent"/, "label should use local group coordinates");
+});
+
+test("renderBannerSvg renders unified 640x112 animated hero banner across all states", () => {
+  for (const state of ART_STATES) {
+    const svg = renderBannerSvg({
+      state,
+      sensitivity: state === "flagged" ? "high" : "none",
+      readiness: state === "flagged" ? "needs-review" : state === "draft" ? "draft" : state === "incomplete" ? "incomplete" : state === "pending" ? "pending" : "ready",
+      findingsCount: state === "flagged" ? 2 : 0,
+    });
+    assert.ok(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="112" viewBox="0 0 640 112"'));
+    assert.ok(svg.endsWith("</svg>"));
+    assert.doesNotMatch(svg, /<script|<foreignObject/i);
+    assert.doesNotMatch(svg, /panel-canary|canary-panel|carbon-canary|owner review/i);
+    assert.match(svg, /@keyframes /);
+    assert.match(svg, /<animateTransform/);
+    assert.match(svg, /rx="12"/);
+    assert.match(svg, /class="stage"/);
+    assert.match(svg, /SENSITIVITY/);
+    assert.match(svg, /PR READINESS/);
+    assertValidTagStructure(svg);
+  }
+  const firstQuiet = renderBannerSvg({ state: "cleared", sensitivity: "none", readiness: "ready", firstQuiet: true });
+  assert.match(firstQuiet, /Checked — no flagged paths/);
+  assert.match(firstQuiet, /CHECKED/);
 });

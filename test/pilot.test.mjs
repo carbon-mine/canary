@@ -31,8 +31,7 @@ test("comment states and filenames cannot inject a mention or HTML", () => {
   const body = renderComment({ ...commentArgs, findings:
     evaluate([{ path: ".github/workflows/<a>@team.yml" }]) }, false);
   assert.ok(body.startsWith(marker));
-  assert.match(body, /\/art\/status\.svg\?sensitivity=high&readiness=needs-review/);
-  assert.match(body, /\/art\/canary\/flagged\.svg\?sensitivity=high/);
+  assert.match(body, /\/art\/banner\.svg\?state=flagged&sensitivity=high&readiness=needs-review&findings=1/);
   assert.doesNotMatch(body, /<a>|@team/);
   assert.doesNotMatch(body, /panel-canary|canary-panel|carbon-canary/i);
   const plain = renderComment({ ...commentArgs, plain: true, findings:
@@ -43,12 +42,19 @@ test("comment states and filenames cannot inject a mention or HTML", () => {
   assert.doesNotMatch(plain, /<img /);
 });
 
+test("comment folds overflow files beyond 5 into a details disclosure", () => {
+  const paths = Array.from({ length: 7 }, (_, i) => ({ path: `.github/workflows/w${i}.yml` }));
+  const body = renderComment({ ...commentArgs, findings: evaluate(paths) }, false);
+  assert.match(body, /<details><summary>Show 2 more matching files<\/summary>/);
+  assert.match(body, /w6\.yml/);
+});
+
 test("Panel guidance requires a complete first assessment with a grounded match", () => {
   const panel = { ...commentArgs, repository: "carbon-mine/carbonpanel",
     findings: evaluate([{ path: ".github/workflows/ci.yml" }]) };
   assert.equal(renderComment({ ...panel, complete: false }, false), undefined);
   assert.equal(renderComment({ ...panel, findings: [] }, false), undefined);
-  assert.match(renderComment(panel, false), /GitHub branch rules and checks govern merging/);
+  assert.match(renderComment(panel, false), /GitHub checks and branch rules govern merging/);
   assert.match(renderComment({ ...panel, findings: [] }, true), /Cleared/);
   assert.doesNotMatch(renderComment(panel, false), /panel-canary|canary-panel|carbon-canary/i);
 });
@@ -66,26 +72,26 @@ test("legacy rhetorical Panel prompts normalize to clear declarative copy", () =
         question: "Custom rule heading", action: "Check this specific detail." },
     ],
   }, false);
-  assert.match(mapped, /\*\*\[HIGH\] CI & release workflows changed\*\*/);
-  assert.match(mapped, /\*Check:\* Verify required checks, token permissions/);
-  assert.match(mapped, /\*\*\[CRITICAL\] Authentication & access control changed\*\*/);
-  assert.match(mapped, /\*\*\[MEDIUM\] Custom rule heading\*\*/);
-  assert.match(mapped, /\*Check:\* Check this specific detail\./);
+  assert.match(mapped, /#### `HIGH` · CI & release workflows changed/);
+  assert.match(mapped, /> Verify required checks, token permissions/);
+  assert.match(mapped, /#### `CRITICAL` · Authentication & access control changed/);
+  assert.match(mapped, /#### `MEDIUM` · Custom rule heading/);
+  assert.match(mapped, /> Check this specific detail\./);
   assert.doesNotMatch(mapped, /Does this change who can review/);
 });
 
 test("alwaysComment posts honest Checked notice on quiet PRs and Paused notice on drafts", () => {
   const quiet = renderComment({ ...commentArgs, findings: [], alwaysComment: true }, false);
-  assert.match(quiet, /### canary · Checked — no flagged paths/);
+  assert.match(quiet, /Checked — no flagged paths/);
   assert.match(quiet, /Rules only check listed paths/);
-  assert.match(quiet, /readiness=ready/);
-  assert.match(quiet, /\/art\/canary\/cleared\.svg/);
+  assert.match(quiet, /firstQuiet=1/);
+  assert.match(quiet, /\/art\/banner\.svg\?state=cleared/);
   assert.doesNotMatch(quiet, /no sensitivity issues/i);
 
   const draft = renderComment({ ...commentArgs, findings: [], draft: true, alwaysComment: true }, false);
-  assert.match(draft, /### canary · Paused \(draft\)/);
+  assert.match(draft, /Paused \(draft\)/);
   assert.match(draft, /readiness=draft/);
-  assert.match(draft, /\/art\/canary\/draft\.svg/);
+  assert.match(draft, /\/art\/banner\.svg\?state=draft/);
 });
 
 test("webhook verification fails on a changed payload and unknown scope", async () => {

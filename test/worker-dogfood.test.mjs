@@ -113,6 +113,9 @@ test('the Worker authenticates, deduplicates and updates one advisory', { timeou
     const statusRes = await testWorker.dispatchFetch('http://canary.invalid/art/status.svg?sensitivity=high&readiness=needs-review&findings=1');
     assert.equal(statusRes.status, 200);
     assert.match(await statusRes.text(), /NEEDS REVIEW/);
+    const bannerRes = await testWorker.dispatchFetch('http://canary.invalid/art/banner.svg?state=flagged&sensitivity=high&readiness=needs-review&findings=1');
+    assert.equal(bannerRes.status, 200);
+    assert.match(await bannerRes.text(), /Needs maintainer review/);
     assert.equal((await testWorker.dispatchFetch('http://canary.invalid/art/canary/unknown.svg')).status, 404);
     assert.equal((await send(2,{...delivery,installation:{id:42}})).status,204);
     const differentRepository = { ...delivery, repository: { id: 19, full_name: "carbon-mine/example-panel" } };
@@ -122,7 +125,7 @@ test('the Worker authenticates, deduplicates and updates one advisory', { timeou
     assert.equal(shadowDelivery.status, 202);
     await until(() => writes.length === 1 && scopedReads === 2,
       'The alarms should create one canary comment and assess the other repository in shadow');
-    assert.match(comment.body,/Needs owner review/);
+    assert.match(comment.body,/Needs maintainer review/);
     const afterFirst = pullReads;
     assert.equal((await send(3)).status,202);
     await delay(4500);
