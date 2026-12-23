@@ -673,3 +673,350 @@ export function renderBannerSvg(options: {
     `</svg>`,
   ].join("");
 }
+
+/** Full-width 540x112 status card with gradient top accent, concentric radii, crisp typography, and radial risk gauge. */
+export function renderStatusCardSvg(options: {
+  state: ArtState;
+  sensitivity: Sensitivity;
+  readiness: Readiness;
+  findingsCount?: number;
+  firstQuiet?: boolean;
+  riskScore?: number;
+  theme?: ArtTheme;
+}): string {
+  const { state, sensitivity, readiness, findingsCount, firstQuiet = false, riskScore, theme = "auto" } = options;
+  const clampedRisk = typeof riskScore === "number" && Number.isFinite(riskScore)
+    ? Math.max(0, Math.min(100, Math.round(riskScore)))
+    : undefined;
+  const sens = SENSITIVITY_META[sensitivity];
+  const ready = readinessMeta(readiness, sensitivity, findingsCount);
+  const headline = bannerHeadline(state, firstQuiet);
+  const badge = bannerBadge(state, firstQuiet);
+  const badgeColor = state === "flagged" && sensitivity !== "none" ? sens.color : STATE_META[state].color;
+  const riskColor = clampedRisk === undefined
+    ? DARK_PALETTE.muted
+    : clampedRisk >= 80 ? "#f85149"
+      : clampedRisk >= 60 ? "#db6d28"
+        : clampedRisk >= 35 ? "#d29922"
+          : clampedRisk >= 15 ? "#58a6ff"
+            : DARK_GREEN;
+  const lightRiskColor = clampedRisk === undefined
+    ? LIGHT_PALETTE.muted
+    : clampedRisk >= 80 ? "#cf222e"
+      : clampedRisk >= 60 ? "#bc4c00"
+        : clampedRisk >= 35 ? "#9a6700"
+          : clampedRisk >= 15 ? "#0969da"
+            : LIGHT_GREEN;
+  const lightSensColor = sensitivity === "critical" ? "#cf222e"
+    : sensitivity === "high" ? "#bc4c00"
+      : sensitivity === "medium" ? "#9a6700"
+        : sensitivity === "low" ? "#0969da"
+          : LIGHT_GREEN;
+  const lightBadgeColor = badgeColor === "#f85149" ? "#cf222e"
+    : badgeColor === "#db6d28" ? "#bc4c00"
+      : badgeColor === "#d29922" ? "#9a6700"
+        : badgeColor === "#58a6ff" ? "#0969da"
+          : lightColor(badgeColor);
+  const lightReadyColor = ready.color === "#f85149" ? "#cf222e"
+    : ready.color === "#db6d28" ? "#bc4c00"
+      : ready.color === "#d29922" ? "#9a6700"
+        : ready.color === "#58a6ff" ? "#0969da"
+          : lightColor(ready.color);
+
+  const outlineDark = "rgba(255,255,255,0.10)";
+  const outlineLight = "rgba(0,0,0,0.10)";
+
+  const darkCardCss = [
+    `.status-card{fill:url(#cardGradDark);stroke:${outlineDark};stroke-width:1}`,
+    `.badge-pill{fill:${badgeColor};fill-opacity:0.15;stroke:${badgeColor};stroke-opacity:0.55;stroke-width:1}`,
+    `.badge-text{fill:${badgeColor}}`,
+    `.accent-bar{fill:url(#topBarDark)}`,
+    `.risk-track{stroke:rgba(255,255,255,0.12);fill:none}`,
+    `.risk-arc{stroke:${riskColor};fill:none}`,
+    `.risk-num{fill:${DARK_PALETTE.text}}`,
+    `.beacon-ring{fill:${badgeColor};fill-opacity:0.22}`,
+    `.seg-fill{fill:${sens.color}}`,
+    `.sens-text{fill:${sens.color}}`,
+    `.accent{fill:${ready.color}}`,
+    `.accent-stroke{stroke:${ready.color}}`,
+    `.ready-pill{fill:${ready.color};fill-opacity:0.15;stroke:${ready.color};stroke-opacity:0.58;stroke-width:1}`,
+  ].join("");
+  const lightCardCss = [
+    `.status-card{fill:url(#cardGradLight);stroke:${outlineLight};stroke-width:1}`,
+    `.badge-pill{fill:${lightBadgeColor};fill-opacity:0.10;stroke:${lightBadgeColor};stroke-opacity:0.50;stroke-width:1}`,
+    `.badge-text{fill:${lightBadgeColor}}`,
+    `.accent-bar{fill:url(#topBarLight)}`,
+    `.risk-track{stroke:rgba(0,0,0,0.10);fill:none}`,
+    `.risk-arc{stroke:${lightRiskColor};fill:none}`,
+    `.risk-num{fill:${LIGHT_PALETTE.text}}`,
+    `.beacon-ring{fill:${lightBadgeColor};fill-opacity:0.18}`,
+    `.seg-fill{fill:${lightSensColor}}`,
+    `.sens-text{fill:${lightSensColor}}`,
+    `.accent{fill:${lightReadyColor}}`,
+    `.accent-stroke{stroke:${lightReadyColor}}`,
+    `.ready-pill{fill:${lightReadyColor};fill-opacity:0.10;stroke:${lightReadyColor};stroke-opacity:0.50;stroke-width:1}`,
+  ].join("");
+  const cardThemeCss = theme === "light"
+    ? lightCardCss
+    : theme === "dark"
+      ? darkCardCss
+      : `${darkCardCss}@media (prefers-color-scheme: light){${lightCardCss}}`;
+
+  const extraCss = [
+    cardThemeCss,
+    `@keyframes segPulse{0%,100%{opacity:1}50%{opacity:0.48}}`,
+    `.seg-critical{animation:segPulse 1.2s ease-in-out infinite}`,
+    `@keyframes readyPulse{0%,100%{opacity:1}50%{opacity:0.4}}`,
+    `.ready-dot{animation:readyPulse 1.6s ease-in-out infinite}`,
+    `@keyframes ringPing{0%{r:5;opacity:0.55}100%{r:11;opacity:0}}`,
+    `.ping-ring{animation:ringPing 2.2s ease-out infinite}`,
+    `@media (prefers-reduced-motion: reduce){.seg-critical,.ready-dot,.ping-ring{animation:none}.ping-ring{opacity:0}}`,
+  ].join("");
+
+  const hasRisk = clampedRisk !== undefined;
+  const segWidth = hasRisk ? 28 : 40;
+  const segGap = hasRisk ? 5 : 6;
+  const segStart = 20;
+  const segments: string[] = [];
+  for (let i = 0; i < 4; i++) {
+    const sx = segStart + i * (segWidth + segGap);
+    if (i < sens.segments) {
+      const pulseClass = sensitivity === "critical" ? ` seg-critical` : "";
+      const anim = sensitivity === "critical"
+        ? `<animate attributeName="opacity" values="1;0.48;1" dur="1.2s" begin="${(i * 0.14).toFixed(2)}s" repeatCount="indefinite"/>`
+        : "";
+      segments.push(`<rect class="seg-fill${pulseClass}" x="${sx}" y="77" width="${segWidth}" height="14" rx="4">${anim}</rect>`);
+    } else {
+      segments.push(`<rect class="track" x="${sx}" y="77" width="${segWidth}" height="14" rx="4"/>`);
+    }
+  }
+  const segEnd = segStart + 4 * segWidth + 3 * segGap;
+  const noneCheck = sensitivity === "none"
+    ? `<circle class="sens-badge" cx="${segEnd + 10}" cy="84" r="6"/><path class="sens-check" d="M${segEnd + 7} 84l2.1 2.1 3.8-4.1"/>`
+    : "";
+  const sensTextX = sensitivity === "none" ? segEnd + 21 : segEnd + 8;
+
+  const riskSection = hasRisk ? (() => {
+    const r = 13.5;
+    const circ = 2 * Math.PI * r;
+    const dash = ((clampedRisk / 100) * circ).toFixed(2);
+    const gap = circ.toFixed(2);
+    return [
+      `<line class="divider" x1="224" y1="58" x2="224" y2="97"/>`,
+      `<text x="238" y="68" class="muted" font-family="${MONO_FONT}" font-size="10" font-weight="700" letter-spacing="0.09em">RISK</text>`,
+      `<g transform="translate(253, 84)">`,
+      `<circle class="risk-track" cx="0" cy="0" r="${r}" stroke-width="3.2"/>`,
+      `<circle class="risk-arc" cx="0" cy="0" r="${r}" stroke-width="3.2" stroke-linecap="round" stroke-dasharray="${dash} ${gap}" transform="rotate(-90)"/>`,
+      `</g>`,
+      `<text x="275" y="88" font-family="${MONO_FONT}" font-weight="700"><tspan class="risk-num" font-size="16">${clampedRisk}</tspan><tspan class="muted" font-size="10.5">/100</tspan></text>`,
+    ].join("");
+  })() : "";
+
+  const rightDividerX = hasRisk ? 326 : 292;
+  const pillX = hasRisk ? 340 : 308;
+  const pillWidth = 520 - pillX;
+  const readyFontSizeNum = ready.label.length > 15 ? 10.5 : 11.5;
+  const prefixWidth = 26;
+  const approxTextWidth = ready.label.length * readyFontSizeNum * 0.62;
+  const groupX = Math.max(pillX + 10, pillX + (pillWidth - (prefixWidth + approxTextWidth)) / 2).toFixed(1);
+
+  const badgeWidth = Math.max(74, Math.round(badge.length * 7.8 + 26));
+  const badgeX = 520 - badgeWidth;
+  const ariaLabel = escapeXml(`canary: ${headline} — sensitivity ${sens.label.toLowerCase()}${hasRisk ? `, risk ${clampedRisk} of 100` : ""}, readiness ${ready.label.toLowerCase()}`);
+
+  const defs = [
+    `<defs>`,
+    `<clipPath id="cardClip"><rect x="1" y="1" width="538" height="110" rx="11.5"/></clipPath>`,
+    `<linearGradient id="cardGradDark" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#1D2B33"/><stop offset="100%" stop-color="#152026"/></linearGradient>`,
+    `<linearGradient id="cardGradLight" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFFFFF"/><stop offset="100%" stop-color="#F6F8FA"/></linearGradient>`,
+    `<linearGradient id="topBarDark" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="${badgeColor}" stop-opacity="0.95"/><stop offset="55%" stop-color="${badgeColor}" stop-opacity="0.45"/><stop offset="100%" stop-color="${badgeColor}" stop-opacity="0.08"/></linearGradient>`,
+    `<linearGradient id="topBarLight" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="${lightBadgeColor}" stop-opacity="0.90"/><stop offset="55%" stop-color="${lightBadgeColor}" stop-opacity="0.35"/><stop offset="100%" stop-color="${lightBadgeColor}" stop-opacity="0.05"/></linearGradient>`,
+    `</defs>`,
+  ].join("");
+
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="540" height="112" viewBox="0 0 540 112" role="img" aria-label="${ariaLabel}">`,
+    `<title>${ariaLabel}</title>`,
+    defs,
+    buildThemeStyle(theme, ready.color, extraCss, sens.color),
+    `<rect class="status-card" x="0.5" y="0.5" width="539" height="111" rx="12"/>`,
+    `<g clip-path="url(#cardClip)">`,
+    `<rect class="accent-bar" x="0" y="0" width="540" height="3.5"/>`,
+    `</g>`,
+    `<circle class="beacon-ring ping-ring" cx="27" cy="28" r="5"><animate attributeName="r" values="5;11" dur="2.2s" repeatCount="indefinite"/><animate attributeName="opacity" values="0.55;0" dur="2.2s" repeatCount="indefinite"/></circle>`,
+    `<circle class="badge-text ready-dot" cx="27" cy="28" r="4.5"><animate attributeName="opacity" values="1;0.4;1" dur="1.6s" repeatCount="indefinite"/></circle>`,
+    `<text x="41" y="33.5" font-family="${MONO_FONT}" font-size="16" font-weight="700"><tspan class="title">canary</tspan><tspan class="muted"> · </tspan><tspan class="title" font-weight="600" font-size="15">${escapeXml(headline)}</tspan></text>`,
+    `<rect class="badge-pill" x="${badgeX}" y="17" width="${badgeWidth}" height="22" rx="11"/>`,
+    `<text x="${(badgeX + badgeWidth / 2).toFixed(1)}" y="31.5" text-anchor="middle" class="badge-text" font-family="${MONO_FONT}" font-size="10.5" font-weight="700" letter-spacing="0.07em">${escapeXml(badge)}</text>`,
+    `<line class="divider" x1="20" y1="49" x2="520" y2="49"/>`,
+    `<text x="20" y="68" class="muted" font-family="${MONO_FONT}" font-size="10" font-weight="700" letter-spacing="0.09em">SENSITIVITY</text>`,
+    ...segments,
+    noneCheck,
+    `<text x="${sensTextX}" y="89" class="sens-text" font-family="${MONO_FONT}" font-size="${hasRisk ? "12" : "13.5"}" font-weight="700">${escapeXml(sens.label)}</text>`,
+    riskSection,
+    `<line class="divider" x1="${rightDividerX}" y1="58" x2="${rightDividerX}" y2="97"/>`,
+    `<text x="${pillX}" y="68" class="muted" font-family="${MONO_FONT}" font-size="10" font-weight="700" letter-spacing="0.09em">PR READINESS</text>`,
+    `<rect class="ready-pill" x="${pillX}" y="72" width="${pillWidth}" height="26" rx="13"/>`,
+    `<g class="ready-group" transform="translate(${groupX}, 48.5)">`,
+    `<circle class="accent ready-dot" cx="3.5" cy="36.5" r="3.5"><animate attributeName="opacity" values="1;0.4;1" dur="1.6s" repeatCount="indefinite"/></circle>`,
+    renderReadinessIcon(readiness),
+    `<text x="26" y="40.5" class="accent" font-family="${MONO_FONT}" font-size="${readyFontSizeNum}" font-weight="700" letter-spacing="0.03em">${escapeXml(ready.label)}</text>`,
+    `</g>`,
+    `</svg>`,
+  ].join("");
+}
+
+function perchMood(state: ArtState): { label: string; detail: string } {
+  switch (state) {
+    case "flagged": return { label: "watchful", detail: "check highlighted signals before merging" };
+    case "cleared": return { label: "singing", detail: "no sensitive rules or diff alerts active" };
+    case "draft": return { label: "perched", detail: "checks paused until ready for review" };
+    case "incomplete": return { label: "peering", detail: "file list truncated — manual check needed" };
+    case "pending": return { label: "scanning", detail: "evaluating changed files and diff context" };
+  }
+}
+
+/** Panoramic 540x78 animated ASCII canary perch strip matched to the status card width (zero duplicated headers). */
+export function renderPerchSvg(options: {
+  state: ArtState;
+  sensitivity?: Sensitivity;
+  theme?: ArtTheme;
+}): string {
+  const { state, sensitivity, theme = "auto" } = options;
+  const activeSens = state === "flagged" && sensitivity && sensitivity !== "none"
+    ? SENSITIVITY_META[sensitivity]
+    : undefined;
+  const accent = activeSens ? activeSens.color : STATE_META[state].color;
+  const lightAccent = accent === "#f85149" ? "#cf222e"
+    : accent === "#db6d28" ? "#bc4c00"
+      : accent === "#d29922" ? "#9a6700"
+        : accent === "#58a6ff" ? "#0969da"
+          : lightColor(accent);
+  const timing = hopValuesForState(state);
+  const mood = perchMood(state);
+  const outlineDark = "rgba(255,255,255,0.10)";
+  const outlineLight = "rgba(0,0,0,0.10)";
+
+  const darkPerchCss = [
+    `.perch-card{fill:url(#perchBgDark);stroke:${outlineDark};stroke-width:1}`,
+    `.glow{fill:url(#birdGlowDark)}`,
+    `.grid-line{stroke:rgba(255,255,255,0.035);stroke-width:1}`,
+    `.p-accent{fill:${accent}}`,
+    `.p-accent-stroke{stroke:${accent};fill:none}`,
+    `.p-branch{stroke:#A47148;stroke-width:2.6;stroke-linecap:round;fill:none}`,
+    `.p-twig{stroke:#8C5A32;stroke-width:1.6;stroke-linecap:round;fill:none}`,
+    `.p-leaf{fill:#3FB950}`,
+    `.p-leaf-alt{fill:#2DA44E}`,
+    `.p-title{fill:${DARK_PALETTE.text}}`,
+    `.p-muted{fill:${DARK_PALETTE.muted}}`,
+  ].join("");
+  const lightPerchCss = [
+    `.perch-card{fill:url(#perchBgLight);stroke:${outlineLight};stroke-width:1}`,
+    `.glow{fill:url(#birdGlowLight)}`,
+    `.grid-line{stroke:rgba(0,0,0,0.035);stroke-width:1}`,
+    `.p-accent{fill:${lightAccent}}`,
+    `.p-accent-stroke{stroke:${lightAccent};fill:none}`,
+    `.p-branch{stroke:#8C5A32;stroke-width:2.6;stroke-linecap:round;fill:none}`,
+    `.p-twig{stroke:#704728;stroke-width:1.6;stroke-linecap:round;fill:none}`,
+    `.p-leaf{fill:#1a7f37}`,
+    `.p-leaf-alt{fill:#2da44e}`,
+    `.p-title{fill:${LIGHT_PALETTE.text}}`,
+    `.p-muted{fill:${LIGHT_PALETTE.muted}}`,
+  ].join("");
+  const perchThemeCss = theme === "light"
+    ? lightPerchCss
+    : theme === "dark"
+      ? darkPerchCss
+      : `${darkPerchCss}@media (prefers-color-scheme: light){${lightPerchCss}}`;
+
+  const extraCss = [
+    perchThemeCss,
+    `.frame{opacity:0}`,
+    `.f0{animation:cf0 ${timing.frameDur} steps(1,end) infinite}`,
+    `.f1{animation:cf1 ${timing.frameDur} steps(1,end) infinite}`,
+    `.f2{animation:cf2 ${timing.frameDur} steps(1,end) infinite}`,
+    `@keyframes cf0{0%,33.3%{opacity:1}33.4%,100%{opacity:0}}`,
+    `@keyframes cf1{0%,33.3%{opacity:0}33.4%,66.6%{opacity:1}66.7%,100%{opacity:0}}`,
+    `@keyframes cf2{0%,66.6%{opacity:0}66.7%,100%{opacity:1}}`,
+    `@keyframes leafSway{0%,100%{transform:rotate(-5deg)}50%{transform:rotate(6deg)}}`,
+    `.leaf-sway{transform-origin:194px 63px;animation:leafSway 4.2s ease-in-out infinite}`,
+    `.leaf-sway-l{transform-origin:38px 63px;animation:leafSway 4.8s ease-in-out infinite reverse}`,
+    `@media (prefers-reduced-motion: reduce){.frame{animation:none}.f0{opacity:1}.leaf-sway,.leaf-sway-l{animation:none}}`,
+  ].join("");
+
+  let ambient = "";
+  if (state === "flagged") {
+    ambient = [
+      `<circle class="p-accent-stroke" cx="116" cy="34" r="18" stroke-width="1.2" opacity="0"><animate attributeName="r" values="16;34" dur="2.4s" repeatCount="indefinite"/><animate attributeName="opacity" values="0.5;0" dur="2.4s" repeatCount="indefinite"/></circle>`,
+      `<text x="158" y="30" class="p-accent" font-family="${MONO_FONT}" font-size="13" font-weight="700">!<animate attributeName="opacity" values="1;0.25;1" dur="1.3s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;0 -4;0 0" dur="1.3s" repeatCount="indefinite"/></text>`,
+      `<text x="58" y="34" class="p-accent" font-family="${MONO_FONT}" font-size="11" font-weight="700">•<animate attributeName="opacity" values="0.25;1;0.25" dur="1.7s" repeatCount="indefinite"/></text>`,
+    ].join("");
+  } else if (state === "cleared") {
+    ambient = [
+      `<text x="154" y="36" class="p-accent" font-family="${MONO_FONT}" font-size="12" font-weight="700">♪<animate attributeName="opacity" values="0;1;0" dur="2.6s" begin="0s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;4 -16" dur="2.6s" begin="0s" repeatCount="indefinite"/></text>`,
+      `<text x="170" y="42" class="p-accent" font-family="${MONO_FONT}" font-size="10" font-weight="700">♫<animate attributeName="opacity" values="0;1;0" dur="2.8s" begin="1.1s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;6 -18" dur="2.8s" begin="1.1s" repeatCount="indefinite"/></text>`,
+      `<text x="54" y="32" class="p-accent" font-family="${MONO_FONT}" font-size="11" font-weight="700">✦<animate attributeName="opacity" values="0.2;1;0.2" dur="2.2s" repeatCount="indefinite"/></text>`,
+    ].join("");
+  } else if (state === "draft") {
+    ambient = [
+      `<text x="150" y="38" class="p-accent" font-family="${MONO_FONT}" font-size="10" font-weight="700">z<animate attributeName="opacity" values="0;0.9;0" dur="3.4s" begin="0s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;4 -14" dur="3.4s" begin="0s" repeatCount="indefinite"/></text>`,
+      `<text x="162" y="32" class="p-accent" font-family="${MONO_FONT}" font-size="13" font-weight="700">Z<animate attributeName="opacity" values="0;0.85;0" dur="3.4s" begin="1.1s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;5 -16" dur="3.4s" begin="1.1s" repeatCount="indefinite"/></text>`,
+      `<text x="178" y="28" class="p-accent" font-family="${MONO_FONT}" font-size="9" font-weight="700">z<animate attributeName="opacity" values="0;0.75;0" dur="3.4s" begin="2.2s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;3 -12" dur="3.4s" begin="2.2s" repeatCount="indefinite"/></text>`,
+    ].join("");
+  } else if (state === "incomplete") {
+    ambient = [
+      `<text x="154" y="32" class="p-accent" font-family="${MONO_FONT}" font-size="13" font-weight="700">?<animate attributeName="opacity" values="1;0.25;1" dur="1.8s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;0 -4;0 0" dur="1.8s" repeatCount="indefinite"/></text>`,
+      `<text x="58" y="36" class="p-accent" font-family="${MONO_FONT}" font-size="11" font-weight="700">?<animate attributeName="opacity" values="0.25;0.9;0.25" dur="2.1s" begin="0.7s" repeatCount="indefinite"/></text>`,
+    ].join("");
+  } else {
+    ambient = [
+      `<circle class="p-accent-stroke" cx="116" cy="36" r="16" stroke-width="1.2" opacity="0"><animate attributeName="r" values="14;32" dur="1.8s" begin="0s" repeatCount="indefinite"/><animate attributeName="opacity" values="0.65;0" dur="1.8s" begin="0s" repeatCount="indefinite"/></circle>`,
+      `<circle class="p-accent-stroke" cx="116" cy="36" r="16" stroke-width="1.2" opacity="0"><animate attributeName="r" values="14;32" dur="1.8s" begin="0.9s" repeatCount="indefinite"/><animate attributeName="opacity" values="0.65;0" dur="1.8s" begin="0.9s" repeatCount="indefinite"/></circle>`,
+    ].join("");
+  }
+
+  const scanlines = [20, 38, 56].map(y => `<line class="grid-line" x1="12" y1="${y}" x2="218" y2="${y}"/>`).join("");
+
+  const defs = [
+    `<defs>`,
+    `<linearGradient id="perchBgDark" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#111A20"/><stop offset="45%" stop-color="#17232A"/><stop offset="100%" stop-color="#141E24"/></linearGradient>`,
+    `<linearGradient id="perchBgLight" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#F6F8FA"/><stop offset="45%" stop-color="#FFFFFF"/><stop offset="100%" stop-color="#F6F8FA"/></linearGradient>`,
+    `<radialGradient id="birdGlowDark" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="${accent}" stop-opacity="0.22"/><stop offset="65%" stop-color="#FFDD32" stop-opacity="0.06"/><stop offset="100%" stop-color="${accent}" stop-opacity="0"/></radialGradient>`,
+    `<radialGradient id="birdGlowLight" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="${lightAccent}" stop-opacity="0.16"/><stop offset="70%" stop-color="#E5B000" stop-opacity="0.05"/><stop offset="100%" stop-color="${lightAccent}" stop-opacity="0"/></radialGradient>`,
+    `</defs>`,
+  ].join("");
+
+  const ariaLabel = escapeXml(`canary perch animation: ${mood.label} — ${mood.detail}`);
+
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="540" height="78" viewBox="0 0 540 78" role="img" aria-label="${ariaLabel}">`,
+    `<title>${ariaLabel}</title>`,
+    defs,
+    buildThemeStyle(theme, accent, extraCss),
+    `<rect class="perch-card" x="0.5" y="0.5" width="539" height="77" rx="10"/>`,
+    scanlines,
+    `<ellipse class="glow" cx="116" cy="39" rx="76" ry="30"/>`,
+    ambient,
+    `<path class="p-branch" d="M26 63 Q114 58 202 63"/>`,
+    `<path class="p-twig" d="M62 61 L52 69 M152 61 L162 69"/>`,
+    `<g class="leaf-sway-l">`,
+    `<path class="p-leaf" d="M38 63 Q26 53 20 60 Q28 67 38 63 Z"/>`,
+    `<path class="p-leaf-alt" d="M38 63 Q31 73 22 70 Q28 64 38 63 Z"/>`,
+    `</g>`,
+    `<g class="leaf-sway">`,
+    `<path class="p-leaf" d="M194 63 Q206 53 212 60 Q204 67 194 63 Z"/>`,
+    `<path class="p-leaf-alt" d="M194 63 Q201 73 210 70 Q204 64 194 63 Z"/>`,
+    `</g>`,
+    `<g transform="translate(28, -31)">`,
+    `<g>`,
+    `<animateTransform attributeName="transform" type="translate" values="${timing.values}" dur="${timing.dur}" repeatCount="indefinite"/>`,
+    renderCanaryFrames(state),
+    `</g>`,
+    `</g>`,
+    `<line class="divider" x1="228" y1="16" x2="228" y2="62"/>`,
+    `<circle class="p-accent" cx="248" cy="31" r="3.2"><animate attributeName="opacity" values="1;0.35;1" dur="1.8s" repeatCount="indefinite"/></circle>`,
+    `<text x="259" y="35" font-family="${MONO_FONT}" font-size="13" font-weight="700"><tspan class="p-title">canary</tspan><tspan class="p-muted"> · </tspan><tspan class="p-accent">${escapeXml(mood.label)}</tspan></text>`,
+    `<text x="248" y="54" class="p-muted" font-family="${MONO_FONT}" font-size="11.5">${escapeXml(mood.detail)}</text>`,
+    `</svg>`,
+  ].join("");
+}

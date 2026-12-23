@@ -4,7 +4,7 @@ import type { AdvisoryAiBinding } from "./advisory.js";
 import { activeRepositories } from "./scope.js";
 import { deliveryTarget, installationAccess, validSignature } from "./webhook.js";
 import {
-  ART_STATES, artHeaders, READINESS_STATES, renderBannerSvg, renderCanaryArtSvg, renderStatusStripSvg, SENSITIVITY_LEVELS,
+  ART_STATES, artHeaders, READINESS_STATES, renderBannerSvg, renderCanaryArtSvg, renderPerchSvg, renderStatusCardSvg, renderStatusStripSvg, SENSITIVITY_LEVELS,
   type ArtState, type ArtTheme, type Readiness, type Sensitivity,
 } from "./art.js";
 export { RepositoryReview } from "./repository.js";
@@ -89,7 +89,7 @@ export default {
       });
       return new Response(svg, { status: 200, headers: artHeaders() });
     }
-    if (request.method === "GET" && pathname === "/art/banner.svg") {
+    if (request.method === "GET" && (pathname === "/art/banner.svg" || pathname === "/art/card.svg")) {
       const rawState = url.searchParams.get("state") ?? "cleared";
       const state = (ART_STATES as readonly string[]).includes(rawState) ? (rawState as ArtState) : "cleared";
       const rawCount = Number(url.searchParams.get("findings") ?? "0");
@@ -97,13 +97,24 @@ export default {
       const riskParam = url.searchParams.get("risk");
       const parsedRisk = riskParam !== null && /^\d{1,3}$/.test(riskParam) ? Number(riskParam) : undefined;
       const riskScore = parsedRisk !== undefined && parsedRisk <= 100 ? parsedRisk : undefined;
-      const svg = renderBannerSvg({
+      const renderFn = pathname === "/art/card.svg" ? renderStatusCardSvg : renderBannerSvg;
+      const svg = renderFn({
         state,
         sensitivity: pickSensitivity(url.searchParams.get("sensitivity"), state === "flagged" ? "high" : "none"),
         readiness: pickReadiness(url.searchParams.get("readiness"), state === "flagged" ? "needs-review" : "ready"),
         findingsCount,
         firstQuiet: url.searchParams.get("firstQuiet") === "1",
         riskScore,
+        theme: pickTheme(url.searchParams.get("theme")),
+      });
+      return new Response(svg, { status: 200, headers: artHeaders() });
+    }
+    if (request.method === "GET" && pathname === "/art/perch.svg") {
+      const rawState = url.searchParams.get("state") ?? "cleared";
+      const state = (ART_STATES as readonly string[]).includes(rawState) ? (rawState as ArtState) : "cleared";
+      const svg = renderPerchSvg({
+        state,
+        sensitivity: pickSensitivity(url.searchParams.get("sensitivity"), state === "flagged" ? "high" : "none"),
         theme: pickTheme(url.searchParams.get("theme")),
       });
       return new Response(svg, { status: 200, headers: artHeaders() });
