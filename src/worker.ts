@@ -1,5 +1,6 @@
 import type { RepositoryReview } from "./repository.js";
 import type { Credentials } from "./github.js";
+import type { AdvisoryAiBinding } from "./advisory.js";
 import { activeRepositories } from "./scope.js";
 import { deliveryTarget, installationAccess, validSignature } from "./webhook.js";
 import {
@@ -22,6 +23,10 @@ export type Env = Credentials & {
   CANARY_ART_BASE_URL?: string;
   CANARY_PLAIN_COMMENTS?: string;
   ALWAYS_COMMENT?: string;
+  AI?: AdvisoryAiBinding;
+  ADVISORY_LLM?: string;
+  ADVISORY_MODEL?: string;
+  HYBRID_MODEL?: string;
 };
 
 const MAX_BYTES = 1024 * 1024;
@@ -69,6 +74,9 @@ export default {
         panelAdvisoryScope: env.PANEL_ADVISORY_SCOPE ?? "designated-pr",
         artEnabled: env.CANARY_PLAIN_COMMENTS !== "1",
         alwaysComment: env.ALWAYS_COMMENT === "1",
+        aiBound: Boolean(env.AI),
+        advisoryLlm: env.ADVISORY_LLM === "1",
+        hybridModel: env.HYBRID_MODEL === "1",
       });
     }
     if (request.method === "GET" && pathname.startsWith("/art/canary/") && pathname.endsWith(".svg")) {
@@ -86,12 +94,16 @@ export default {
       const state = (ART_STATES as readonly string[]).includes(rawState) ? (rawState as ArtState) : "cleared";
       const rawCount = Number(url.searchParams.get("findings") ?? "0");
       const findingsCount = Number.isSafeInteger(rawCount) && rawCount > 0 ? Math.min(rawCount, 999) : 0;
+      const riskParam = url.searchParams.get("risk");
+      const parsedRisk = riskParam !== null && /^\d{1,3}$/.test(riskParam) ? Number(riskParam) : undefined;
+      const riskScore = parsedRisk !== undefined && parsedRisk <= 100 ? parsedRisk : undefined;
       const svg = renderBannerSvg({
         state,
         sensitivity: pickSensitivity(url.searchParams.get("sensitivity"), state === "flagged" ? "high" : "none"),
         readiness: pickReadiness(url.searchParams.get("readiness"), state === "flagged" ? "needs-review" : "ready"),
         findingsCount,
         firstQuiet: url.searchParams.get("firstQuiet") === "1",
+        riskScore,
         theme: pickTheme(url.searchParams.get("theme")),
       });
       return new Response(svg, { status: 200, headers: artHeaders() });

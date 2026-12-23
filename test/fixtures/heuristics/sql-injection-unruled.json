@@ -1,0 +1,18 @@
+{
+  "repository": "example/canary",
+  "pr": 104,
+  "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "draft": false,
+  "complete": true,
+  "existing": false,
+  "changes": [
+    {
+      "path": "app/search.ts",
+      "status": "modified",
+      "patch": "@@ -4,6 +4,7 @@ export interface ItemRecord {\n   name: string;\n }\n \n export async function findItemsByName(db: DbClient, term: string): Promise<ItemRecord[]> {\n-  return db.query(\"SELECT id, name FROM items WHERE name = $1\", [term]);\n+  // Temporary lookup while prototyping filter behavior.\n+  return db.query(`SELECT * FROM items WHERE name = '${term}'`);\n }",
+      "additions": 2,
+      "deletions": 1
+    }
+  ]
+}

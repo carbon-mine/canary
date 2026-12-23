@@ -12,13 +12,16 @@ flowchart TD
     GATE --> DO["Durable Object: RepositoryReview (SQLite jobs, deliveries, access)"]
     DO --> API["GitHub API Adapter: assessPull (src/github.ts)"]
     API --> POL["Policy Evaluator (src/policy.ts)"]
+    API -.-> HEU["Multi-Signal Heuristics (src/heuristics.ts)"]
     POL --> REN["Comment Renderer (src/comment.ts + src/art.ts)"]
     REN --> COMMENT["Sticky PR Comment on GitHub"]
-
-    POL -.-> CTX["Optional Bounded Decision Context (src/context.ts)"]
+    HEU -.-> ENG["Decision Engine & Escalation Gate (src/decision-engine.ts)"]
+    ENG -.-> CTX["Optional Bounded Decision Context (src/context.ts)"]
     CTX -.-> CLEF["Clef Request/Result Validation (src/clef-replay.ts)"]
     CLEF -.-> EXP["Local Shadow Experiment (experiments/clef-worker.ts)"]
 ```
+
+Evaluation follows a hybrid 3-layer model—deterministic path policy (`src/policy.ts`) -> in-memory multi-signal heuristics (`src/heuristics.ts`) -> bounded decision-model escalation (`src/decision-engine.ts` -> Clef 2)—where Layer 1 rules remain authoritative and cannot be cleared by later layers. See [heuristics.md](heuristics.md) for the detector catalog, dampening rules, and risk tiers.
 
 The dashed path is strictly separated from the hosted webhook Worker and has no live inference binding in production. See [experiments/README.md](../experiments/README.md) for details.
 
@@ -45,6 +48,7 @@ The dashed path is strictly separated from the hosted webhook Worker and has no 
 ## Related docs
 
 - [README.md](../README.md) — product overview and visuals table.
+- [heuristics.md](heuristics.md) — 3-layer evaluation, 13-detector catalog, dampening rules, risk tiers, and replay fixtures.
 - [operations.md](operations.md) — deployment, SVG configuration, rollback, and onboarding.
 - [AGENTS.md](../AGENTS.md) — concise module map and repo conventions.
 - [experiments/README.md](../experiments/README.md) — Clef 2 shadow replay and bounded context pipeline.

@@ -1,0 +1,18 @@
+{
+  "repository": "example/canary",
+  "pr": 103,
+  "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "draft": false,
+  "complete": true,
+  "existing": false,
+  "changes": [
+    {
+      "path": ".github/workflows/pr.yml",
+      "status": "added",
+      "patch": "@@ -0,0 +1,14 @@\n+name: PR Preview\n+on:\n+  pull_request_target:\n+    types: [opened, synchronize]\n+permissions: write-all\n+jobs:\n+  preview:\n+    runs-on: ubuntu-latest\n+    steps:\n+      - name: Checkout repository\n+        uses: actions/checkout@v4\n+      - name: Print PR title\n+        run: |\n+          echo \"Checking PR: ${{ github.event.pull_request.title }}\"",
+      "additions": 14,
+      "deletions": 0
+    }
+  ]
+}

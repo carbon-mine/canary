@@ -26,6 +26,9 @@ Keep relative Markdown links valid; `npm run verify` runs `node scripts/check-re
 | Path | Responsibility |
 | --- | --- |
 | `src/policy.ts` | Deterministic rule evaluation, sensitivity ranking, PR readiness derivation, and `selfPolicy`. |
+| `src/heuristics.ts` | In-memory multi-signal diff heuristics (13 detectors, blast-radius metrics, noise dampening, risk scoring). |
+| `src/decision-engine.ts` | Hybrid 3-layer coordinator and bounded Clef 2 escalation gating (`shouldEscalateToModel`). |
+| `src/advisory.ts` | Bounded Cloudflare Workers AI verbose review advisory generator (`What changed` / `Why it matters` / `What to check`) with deterministic fallback. |
 | `src/scope.ts` | Fail-closed `REPOSITORY_POLICIES` v1 schema parser, active scope resolution, and `panelAdvisory` gating. |
 | `src/comment.ts` | Sticky comment marker, HTML/Markdown escaping, and comment rendering (SVG or plain-text fallback). |
 | `src/art.ts` | Theme-aware animated ASCII canary SVG, sensitivity meter, and readiness badge rendering. |
@@ -51,6 +54,7 @@ Keep relative Markdown links valid; `npm run verify` runs `node scripts/check-re
 
 - [README.md](README.md) — product purpose, live status visuals, and quickstart.
 - [docs/architecture.md](docs/architecture.md) — data flow diagram and design invariants.
+- [docs/heuristics.md](docs/heuristics.md) — 3-layer evaluation, detector catalog, dampening rules, risk tiers, and replay fixtures.
 - [docs/operations.md](docs/operations.md) — deployment, secrets, rollback, and onboarding.
 - [CONTRIBUTING.md](CONTRIBUTING.md) — PR workflow and rule authoring notes.
 - [experiments/README.md](experiments/README.md) — Clef 2 shadow replay and bounded context pipeline.

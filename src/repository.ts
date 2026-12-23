@@ -1,5 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { assessPull, github, GitHubError, installationTokenDetails } from "./github.js";
+import { HEURISTICS_VERSION } from "./heuristics.js";
+import { BudgetTracker } from "./context.js";
 import { activeRepositories, panelAdvisory } from "./scope.js";
 import type { Env } from "./worker.js";
 import type { InstallationAccess } from "./webhook.js";
@@ -41,11 +43,27 @@ const DAY = 24 * 60 * MINUTE;
 const BATCH_LIMIT = 10;
 const TOKEN_SAFETY_BUFFER_MS = 2 * MINUTE;
 const MAINTAINERS_TTL_MS = 5 * MINUTE;
+const DAILY_REPO_TOKEN_LIMIT = 200_000;
+const DAILY_SHARED_TOKEN_LIMIT = 200_000;
 
 export class RepositoryReview extends DurableObject<Env> {
   private get sql() { return this.ctx.storage.sql; }
   private tokenCache = new Map<string, { token: string; expiresAt: number }>();
   private maintainersCache: { list: string[]; fetchedAt: number } | undefined;
+  private budgetDay = "";
+  private budgetTracker: BudgetTracker | undefined;
+
+  private dailyBudget(): BudgetTracker {
+    const today = new Date().toISOString().slice(0, 10);
+    if (!this.budgetTracker || this.budgetDay !== today) {
+      this.budgetDay = today;
+      this.budgetTracker = new BudgetTracker({
+        perRepoTokenLimit: DAILY_REPO_TOKEN_LIMIT,
+        sharedAccountTokenLimit: DAILY_SHARED_TOKEN_LIMIT,
+      });
+    }
+    return this.budgetTracker;
+  }
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -309,11 +327,12 @@ export class RepositoryReview extends DurableObject<Env> {
       const mode = publisher || job.pr === scope.commentPr ? "comments" : "shadow";
       const access = mode === "comments" ? "write" : "read";
       const instId = publisher?.installationId ?? scope.installationId;
+      const policyKey = `${scope.policyRevision}:h${HEURISTICS_VERSION}`;
       try {
         const token = await this.cachedToken(publisher ?? this.env, instId, scope.repositoryId, access);
         if (!current()) continue;
         if (job.pr === 0) {
-          await this.reconcile(scope.fullName, token, scope.policyRevision, alwaysComment, current);
+          await this.reconcile(scope.fullName, token, policyKey, alwaysComment, current);
           if (!current()) continue;
           this.sql.exec("DELETE FROM jobs WHERE pr=0 AND generation=?", job.generation);
         } else {
@@ -331,6 +350,11 @@ export class RepositoryReview extends DurableObject<Env> {
             cachedMaintainers,
             tagMaintainers: scope.tagMaintainers,
             alwaysComment,
+            ai: this.env.AI,
+            advisoryLlm: this.env.ADVISORY_LLM === "1",
+            advisoryModel: this.env.ADVISORY_MODEL,
+            hybridModel: this.env.HYBRID_MODEL === "1",
+            budget: this.dailyBudget(),
           });
           if (!sameAccess()) return;
           if ("fetchedMaintainers" in result && result.fetchedMaintainers !== undefined) {
@@ -352,17 +376,25 @@ export class RepositoryReview extends DurableObject<Env> {
               result.base ?? null,
               result.baseRef ?? null,
               result.draft ? 1 : 0,
-              scope.policyRevision,
+              policyKey,
               job.pr,
               job.generation,
             );
             console.log(JSON.stringify({
-              event: "assessment", repository: scope.fullName, policyRevision: scope.policyRevision,
+              event: "assessment", repository: scope.fullName, policyRevision: policyKey,
               pr: job.pr, head: result.head, base: result.base, mode, draft: result.draft,
               filesRead: result.filesRead, filesExpected: result.filesExpected, elapsedMs: Date.now() - started,
               rules: result.findings?.map(finding => finding.id), complete: result.complete,
               authorTrusted: result.authorTrusted, maintainersCount: result.maintainersCount,
               alwaysComment,
+              riskScore: result.riskScore,
+              heuristicTier: result.heuristicTier,
+              signalIds: result.signalIds,
+              patchCoverage: result.patchCoverage,
+              testDelta: result.testDelta,
+              modelStatus: result.modelStatus,
+              advisoryStatus: result.advisoryStatus,
+              advisorySource: result.advisorySource,
             }));
           }
         }

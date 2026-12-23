@@ -1,0 +1,25 @@
+{
+  "repository": "example/canary",
+  "pr": 105,
+  "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "draft": false,
+  "complete": true,
+  "existing": false,
+  "changes": [
+    {
+      "path": "app/billing.ts",
+      "status": "modified",
+      "patch": "@@ -12,11 +12,15 @@ export interface UsageEntry {\n   units: number;\n }\n \n-export function calculateInvoiceSubtotal(entries: UsageEntry[], unitRateCents: number): number {\n-  const totalUnits = entries.reduce((sum, entry) => sum + entry.units, 0);\n-  return Math.round(totalUnits * unitRateCents);\n+export function calculateInvoiceSubtotal(\n+  entries: UsageEntry[],\n+  unitRateCents: number,\n+  carryOverUnits = 0,\n+): number {\n+  const billableUnits = Math.max(0, entries.reduce((sum, entry) => sum + entry.units, carryOverUnits));\n+  return Math.floor(billableUnits * unitRateCents);\n }\n \n export function formatCents(cents: number): string {\n   return (cents / 100).toFixed(2);\n }",
+      "additions": 7,
+      "deletions": 3
+    },
+    {
+      "path": "db/queries.ts",
+      "status": "modified",
+      "patch": "@@ -18,9 +18,11 @@ export async function loadPendingUsage(\n   db: DbClient,\n   accountId: string,\n   periodStartIso: string,\n+  includeDeferred = false,\n ): Promise<UsageRow[]> {\n+  const statuses = includeDeferred ? [\"pending\", \"deferred\"] : [\"pending\"];\n   return db.query(\n-    \"SELECT id, units, recorded_at FROM usage_events WHERE account_id = $1 AND status = 'pending' AND recorded_at >= $2 ORDER BY recorded_at ASC\",\n-    [accountId, periodStartIso],\n+    \"SELECT id, units, recorded_at FROM usage_events WHERE account_id = $1 AND status = ANY($2) AND recorded_at >= $3 ORDER BY recorded_at DESC\",\n+    [accountId, statuses, periodStartIso],\n   );\n }",
+      "additions": 4,
+      "deletions": 2
+    }
+  ]
+}

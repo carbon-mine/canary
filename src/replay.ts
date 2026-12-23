@@ -1,11 +1,14 @@
 import { readFile } from "node:fs/promises";
-import { evaluate, type Change } from "./policy.js";
+import { evaluate } from "./policy.js";
+import { analyzeDiff, type DiffChange } from "./heuristics.js";
+import { buildDeterministicAdvisory, shouldGenerateAdvisory } from "./advisory.js";
 import { renderComment } from "./comment.js";
 
-const USAGE = "Usage: npm run replay -- <fixture.json> [--format json|markdown] [--plain]";
+const USAGE = "Usage: npm run replay -- <fixture.json> [--format json|markdown] [--plain] [--hybrid]";
 const args = process.argv.slice(2);
 const plain = args.includes("--plain");
-const positional = args.filter((arg: string) => arg !== "--plain");
+const hybrid = args.includes("--hybrid");
+const positional = args.filter((arg: string) => arg !== "--plain" && arg !== "--hybrid");
 const [fixture, option, format, ...extra] = positional;
 
 function record(value: unknown): Record<string, unknown> {
@@ -17,7 +20,7 @@ function path(value: unknown): value is string {
     segment.length > 0 && segment !== "." && segment !== "..") && !value.includes("\0");
 }
 
-function changesFrom(raw: unknown): Change[] {
+function changesFrom(raw: unknown): DiffChange[] {
   if (!Array.isArray(raw)) throw new Error("changes must be an array");
   return raw.map((value, i) => {
     const change = record(value);
@@ -28,7 +31,17 @@ function changesFrom(raw: unknown): Change[] {
     if (change.status !== undefined && typeof change.status !== "string") {
       throw new Error("changes[" + i + "].status must be a string");
     }
-    return { path: change.path, previousPath: change.previousPath, status: change.status };
+    if (change.patch !== undefined && typeof change.patch !== "string") {
+      throw new Error("changes[" + i + "].patch must be a string");
+    }
+    return {
+      path: change.path,
+      previousPath: change.previousPath,
+      status: change.status,
+      ...(typeof change.patch === "string" ? { patch: change.patch } : {}),
+      ...(typeof change.additions === "number" ? { additions: change.additions } : {}),
+      ...(typeof change.deletions === "number" ? { deletions: change.deletions } : {}),
+    };
   });
 }
 
@@ -38,9 +51,15 @@ async function replay() {
   }
   const raw: unknown = JSON.parse(await readFile(fixture, "utf8"));
   const snapshot = record(raw);
-  const findings = evaluate(changesFrom(Array.isArray(raw) ? raw : snapshot.changes));
+  const changes = changesFrom(Array.isArray(raw) ? raw : snapshot.changes);
+  const findings = evaluate(changes);
+  const hasPatch = changes.some(c => c.patch !== undefined);
+  const heuristics = hybrid || hasPatch ? analyzeDiff(changes, { ruleFindings: findings }) : undefined;
+  const advisory = heuristics && shouldGenerateAdvisory({ ruleFindings: findings, heuristics })
+    ? buildDeterministicAdvisory({ ruleFindings: findings, heuristics })
+    : undefined;
   if (format !== "markdown") {
-    console.log(JSON.stringify(findings, null, 2));
+    console.log(JSON.stringify(hybrid ? { findings, heuristics, ...(advisory ? { advisory } : {}) } : findings, null, 2));
     return;
   }
 
@@ -55,7 +74,7 @@ async function replay() {
   if (typeof draft !== "boolean" || typeof complete !== "boolean" || typeof existing !== "boolean") {
     throw new Error("draft, complete and existing must be booleans");
   }
-  const rendered = renderComment({ repository, pr, head, base, draft, complete, findings, plain }, existing);
+  const rendered = renderComment({ repository, pr, head, base, draft, complete, findings, plain, heuristics, advisory }, existing);
   if (rendered) console.log(rendered);
 }
 
