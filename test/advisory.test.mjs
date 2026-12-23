@@ -109,6 +109,23 @@ test("parseAdvisoryResponse sanitizes mentions, HTML, URLs, drops unknown hunk I
     }),
   }, ["h1"]);
   assert.equal(cleared.ok, false);
+
+  // Long prose truncates cleanly at sentence/word boundary instead of mid-word.
+  const longText = "The handler validates every incoming request header before opening the storage directory. " +
+    "It also normalizes trailing separators carefully across operating systems and rejects symlinks. " +
+    "Finally, it emits structured diagnostic details whenever a boundary check fails during startup. " +
+    "This extra trailing clause intentionally pushes the summary past the maximum length boundary to verify clean truncation behavior.";
+  const longParsed = parseAdvisoryResponse({
+    response: JSON.stringify({
+      whatChanged: longText,
+      whyItMatters: "Changes boundary validation logic.",
+      checks: ["Confirm error paths stay fail-closed."],
+    }),
+  }, ["h1"]);
+  assert.equal(longParsed.ok, true);
+  assert.ok(longParsed.value.whatChanged.length <= 450);
+  assert.ok(longParsed.value.whatChanged.endsWith(".") || longParsed.value.whatChanged.endsWith("…"));
+  assert.doesNotMatch(longParsed.value.whatChanged, /truncatio$|boundar$/);
 });
 
 test("generateVerboseAdvisory invokes Workers AI with default model and falls back cleanly on errors/gates", async () => {

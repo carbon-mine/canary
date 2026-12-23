@@ -57,7 +57,7 @@ function assertNoSignalLeaks(analysis, forbiddenSubstrings) {
 }
 
 test("exports HEURISTICS_VERSION and highestTier helper", () => {
-  assert.equal(HEURISTICS_VERSION, "1");
+  assert.equal(HEURISTICS_VERSION, "2");
   assert.equal(highestTier("none", "low"), "low");
   assert.equal(highestTier("high", "medium"), "high");
   assert.equal(highestTier("critical", "high"), "critical");
@@ -655,4 +655,51 @@ test("signals never leak secrets or raw patch snippets", () => {
   ]);
   assert.equal(analysis.signals.length > 0, true);
   assertNoSignalLeaks(analysis, [secretToken, "curl -H", "REAL_TOKEN"]);
+});
+
+test("live audit regressions: test-file ../.. ignored, CI-only testDelta is n/a, maintainer copy used", () => {
+  const goTest = analyzeDiff([
+    {
+      path: "internal/worldview/native_siblings_test.go",
+      status: "added",
+      patch: '@@ -0,0 +1,3 @@\n+cases := []struct{ in string }{\n+  {"../../outside"},\n+}\n',
+    },
+  ]);
+  assert.equal(goTest.signals.some(s => s.id === "ssrf-path-traversal"), false);
+
+  const mjsTest = analyzeDiff([
+    {
+      path: "scripts/demo-gate/artifact.test.mjs",
+      status: "added",
+      patch: "@@ -0,0 +1,2 @@\n+const ROOT = fileURLToPath(new URL('../../', import.meta.url));\n",
+    },
+  ]);
+  assert.equal(mjsTest.signals.some(s => s.id === "ssrf-path-traversal"), false);
+
+  const ciOnly = analyzeDiff([
+    {
+      path: ".github/workflows/ci.yml",
+      status: "modified",
+      patch: "@@ -1,2 +1,3 @@\n name: CI\n+timeout-minutes: 10\n",
+    },
+    {
+      path: "package-lock.json",
+      status: "modified",
+      additions: 120,
+      deletions: 110,
+    },
+  ]);
+  assert.equal(ciOnly.blastRadius.testDelta, "n/a");
+
+  const docRes = analyzeDiff([
+    {
+      path: "docs/security.md",
+      status: "modified",
+      patch: "@@ -1,2 +1,2 @@\n-old\n+Updated security policy statement.\n",
+    },
+  ]);
+  const docSignal = docRes.signals.find(s => s.id === "docs-security-guarantee");
+  assert.ok(docSignal);
+  assert.match(docSignal.action, /maintainer/);
+  assert.doesNotMatch(docSignal.action, /\bowner\b/i);
 });

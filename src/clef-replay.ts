@@ -148,7 +148,7 @@ export function clefResult(response: unknown, validHunkIds?: readonly string[]) 
   const { answers, usage, model } = record(response);
   if (model !== "clef-2") throw new Error("Unexpected Clef model");
   const answer = record(record(answers).owner_review);
-  const { choice, probabilities, evidence_ids } = answer;
+  const { choice, probabilities, confidence, evidence_ids } = answer;
   if (
     answer.type !== "choice" ||
     typeof choice !== "string" ||
@@ -166,6 +166,10 @@ export function clefResult(response: unknown, validHunkIds?: readonly string[]) 
   ) {
     throw new Error("Invalid Clef probability");
   }
+  const validConfidence =
+    typeof confidence === "number" && Number.isFinite(confidence) && confidence >= 0 && confidence <= 1
+      ? confidence
+      : undefined;
   const inputTokens = record(usage).input_tokens;
   if (typeof inputTokens !== "number" || !Number.isSafeInteger(inputTokens) || inputTokens < 1) {
     throw new Error("Missing Clef usage");
@@ -188,17 +192,12 @@ export function clefResult(response: unknown, validHunkIds?: readonly string[]) 
         }
       }
     }
-  } else if (validHunkIds !== undefined && choice === "owner") {
-    throw new Error("Missing Clef evidence IDs for owner choice");
-  }
-
-  if (validHunkIds !== undefined && choice === "owner" && (evidenceIds?.length ?? 0) === 0) {
-    throw new Error("Missing Clef evidence IDs for owner choice");
   }
 
   return {
     choice: choice as Choice,
     probability,
+    ...(validConfidence !== undefined ? { confidence: validConfidence } : {}),
     inputTokens,
     ...(evidenceIds !== undefined ? { evidenceIds } : {}),
   };
