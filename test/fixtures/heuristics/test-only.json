@@ -1,0 +1,18 @@
+{
+  "repository": "example/canary",
+  "pr": 102,
+  "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "draft": false,
+  "complete": true,
+  "existing": false,
+  "changes": [
+    {
+      "path": "test/widget.test.mjs",
+      "status": "added",
+      "patch": "@@ -0,0 +1,63 @@\n+import test from \"node:test\";\n+import assert from \"node:assert/strict\";\n+import { formatWidgetLabel } from \"../src/widget.ts\";\n+\n+test(\"trims leading whitespace\", () => {\n+  assert.equal(formatWidgetLabel(\"  alpha\"), \"alpha\");\n+});\n+\n+test(\"trims trailing whitespace\", () => {\n+  assert.equal(formatWidgetLabel(\"beta  \"), \"beta\");\n+});\n+\n+test(\"trims both sides\", () => {\n+  assert.equal(formatWidgetLabel(\"  gamma  \"), \"gamma\");\n+});\n+\n+test(\"preserves interior spacing\", () => {\n+  assert.equal(formatWidgetLabel(\"  delta echo  \"), \"delta echo\");\n+});\n+\n+test(\"returns empty string for empty input\", () => {\n+  assert.equal(formatWidgetLabel(\"\"), \"\");\n+});\n+\n+test(\"returns empty string for whitespace-only input\", () => {\n+  assert.equal(formatWidgetLabel(\"   \\t  \"), \"\");\n+});\n+\n+test(\"keeps lowercase text unchanged\", () => {\n+  assert.equal(formatWidgetLabel(\"widget\"), \"widget\");\n+});\n+\n+test(\"keeps uppercase text unchanged\", () => {\n+  assert.equal(formatWidgetLabel(\"WIDGET\"), \"WIDGET\");\n+});\n+\n+test(\"keeps mixed-case text unchanged\", () => {\n+  assert.equal(formatWidgetLabel(\"WidgetOne\"), \"WidgetOne\");\n+});\n+\n+test(\"keeps digits unchanged\", () => {\n+  assert.equal(formatWidgetLabel(\"item-42\"), \"item-42\");\n+});\n+\n+test(\"trims newline characters\", () => {\n+  assert.equal(formatWidgetLabel(\"\\nlabel\\n\"), \"label\");\n+});\n+\n+test(\"trims tab characters\", () => {\n+  assert.equal(formatWidgetLabel(\"\\tlabel\\t\"), \"label\");\n+});\n+\n+test(\"handles punctuation labels\", () => {\n+  assert.equal(formatWidgetLabel(\"  v1.2.3!  \"), \"v1.2.3!\");\n+});\n+\n+test(\"handles unicode characters\", () => {\n+  assert.equal(formatWidgetLabel(\"  cafe-au-lait  \"), \"cafe-au-lait\");\n+});\n+\n+test(\"handles single-character label\", () => {\n+  assert.equal(formatWidgetLabel(\" x \"), \"x\");\n+});",
+      "additions": 63,
+      "deletions": 0
+    }
+  ]
+}

@@ -553,9 +553,13 @@ export function renderBannerSvg(options: {
   readiness: Readiness;
   findingsCount?: number;
   firstQuiet?: boolean;
+  riskScore?: number;
   theme?: ArtTheme;
 }): string {
-  const { state, sensitivity, readiness, findingsCount, firstQuiet = false, theme = "auto" } = options;
+  const { state, sensitivity, readiness, findingsCount, firstQuiet = false, riskScore, theme = "auto" } = options;
+  const clampedRisk = typeof riskScore === "number" && Number.isFinite(riskScore)
+    ? Math.max(0, Math.min(100, Math.round(riskScore)))
+    : undefined;
   const sens = SENSITIVITY_META[sensitivity];
   const ready = readinessMeta(readiness, sensitivity, findingsCount);
   const timing = hopValuesForState(state);
@@ -629,7 +633,10 @@ export function renderBannerSvg(options: {
 
   const badgeWidth = Math.max(66, Math.round(badge.length * 7.2 + 22));
   const badgeX = 622 - badgeWidth;
-  const ariaLabel = escapeXml(`canary: ${headline} — sensitivity ${sens.label.toLowerCase()}, readiness ${ready.label.toLowerCase()}`);
+  const ariaLabel = escapeXml(`canary: ${headline} — sensitivity ${sens.label.toLowerCase()}${clampedRisk !== undefined ? `, risk ${clampedRisk} of 100` : ""}, readiness ${ready.label.toLowerCase()}`);
+  const riskChip = clampedRisk !== undefined
+    ? `<text x="422" y="63" text-anchor="end" class="${clampedRisk >= 35 ? "sens-text" : "muted"}" font-family="${MONO_FONT}" font-size="9.5" font-weight="700" letter-spacing="0.06em">RISK ${clampedRisk}/100</text>`
+    : "";
 
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="112" viewBox="0 0 640 112" role="img" aria-label="${ariaLabel}">`,
@@ -651,6 +658,7 @@ export function renderBannerSvg(options: {
     `<text x="${(badgeX + badgeWidth / 2).toFixed(1)}" y="31" text-anchor="middle" class="badge-text" font-family="${MONO_FONT}" font-size="9.5" font-weight="700" letter-spacing="0.06em">${escapeXml(badge)}</text>`,
     `<line class="divider" x1="240" y1="45" x2="622" y2="45"/>`,
     `<text x="240" y="63" class="muted" font-family="${MONO_FONT}" font-size="9.5" font-weight="700" letter-spacing="0.08em">SENSITIVITY</text>`,
+    riskChip,
     ...segments,
     noneCheck,
     `<text x="${sensTextX}" y="82.5" class="sens-text" font-family="${MONO_FONT}" font-size="11.5" font-weight="700">${escapeXml(sens.label)}</text>`,

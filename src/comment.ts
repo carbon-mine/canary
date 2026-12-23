@@ -1,4 +1,7 @@
 import { deriveReadiness, highestSensitivity, type Finding, type Readiness, type Sensitivity } from "./policy.js";
+import { highestTier, type HeuristicAnalysis } from "./heuristics.js";
+import type { VerboseAdvisory } from "./advisory.js";
+import type { HybridAssessment } from "./decision-engine.js";
 import { isValidLogin, normalizeMaintainers } from "./maintainers.js";
 
 export const marker = "<!-- carbon-mine-canary:review:v1 -->";
@@ -109,6 +112,57 @@ function fileRow(repository: string, base: string, head: string, compareUrl: str
   return "| " + safeCode(path) + " | [Diff](" + compareUrl + ") · [" + label + "](" + location + ") |";
 }
 
+function safeText(text: string) {
+  return text.replace(/[\p{C}]/gu, " ").replace(/[<>]/g, "").replace(/@([a-z0-9_-]+)/gi, "$1").trim();
+}
+
+function formatBlastRadius(heuristics: HeuristicAnalysis): string {
+  const br = heuristics.blastRadius;
+  const parts = [
+    "**Risk:** `" + heuristics.riskScore + "/100`",
+    "`" + br.filesChanged + "` " + (br.filesChanged === 1 ? "file" : "files"),
+  ];
+  if (br.subsystems.length > 0) {
+    parts.push("`" + br.subsystems.length + "` " + (br.subsystems.length === 1 ? "subsystem" : "subsystems"));
+  }
+  if (br.codeAdditions > 0 || br.codeDeletions > 0) {
+    parts.push("`+" + br.codeAdditions + "/-" + br.codeDeletions + "` code lines");
+  }
+  if (br.testDelta === "missing") parts.push("Tests: **none**");
+  else if (br.testDelta === "present") parts.push("Tests: updated");
+  else if (br.testDelta === "test-only") parts.push("Tests only");
+  if (br.patchCoverage === "partial") parts.push("Diff: partial");
+  else if (br.patchCoverage === "none" && br.filesChanged > 0) parts.push("Diff: unavailable");
+  return parts.join(" · ");
+}
+
+function renderDecisionNote(decision: HybridAssessment): string | undefined {
+  const { model, combined } = decision;
+  if (model.status === "completed") {
+    const refs = model.evidenceIds?.length ? " (" + model.evidenceIds.map(id => "`" + safeText(id) + "`").join(", ") + ")" : "";
+    if (model.choice === "owner") {
+      return "> **Decision model:** Flagged for maintainer review" + refs + (model.coverage === "partial" ? " · partial diff coverage." : ".");
+    }
+    if (model.choice === "unknown") {
+      return "> **Decision model:** Inconclusive — inspect the diff manually" + refs + ".";
+    }
+    if (decision.escalated && combined.action !== "silent") {
+      return "> **Decision model:** Rated routine, but explicit rules or high-risk heuristics remain active.";
+    }
+    return undefined;
+  }
+  if (model.status === "suspected_secret") {
+    return "> **Decision model:** Skipped because a suspected secret was detected in the diff. Rule and heuristic checks still ran.";
+  }
+  if (model.status === "budget_exhausted") {
+    return "> **Decision model:** Skipped because the token budget was reached. Rule and heuristic checks still ran.";
+  }
+  if (model.status === "malformed" || model.status === "unavailable") {
+    return "> **Decision model:** Unavailable (" + model.status + "). Rule and heuristic checks still ran.";
+  }
+  return undefined;
+}
+
 export function renderComment(input: {
   repository: string;
   pr: number;
@@ -125,11 +179,22 @@ export function renderComment(input: {
   authorTrusted?: boolean;
   authorLogin?: string;
   alwaysComment?: boolean;
+  heuristics?: HeuristicAnalysis;
+  advisory?: VerboseAdvisory;
+  decision?: HybridAssessment;
 }, existing: boolean): string | undefined {
+  const heuristics = input.heuristics;
+  const advisory = input.advisory;
+  const decision = input.decision;
+  const hasSignals = Boolean(heuristics && heuristics.signals.length > 0);
+  const semanticFlag = decision?.combined.action === "flag_semantic" ||
+    Boolean(heuristics && (heuristics.tier === "high" || heuristics.tier === "critical"));
+  const anyAttention = input.findings.length > 0 || hasSignals || semanticFlag;
+
   const panel = input.repository === "carbon-mine/carbonpanel";
   if (!input.alwaysComment) {
     if (panel && !existing && !input.complete) return;
-    if ((input.draft || !input.findings.length) && !existing && (input.draft || input.complete)) return;
+    if ((input.draft || !anyAttention) && !existing && (input.draft || input.complete)) return;
   }
 
   const sortedFindings = [...input.findings].sort((a, b) => {
@@ -138,28 +203,38 @@ export function renderComment(input: {
     return sb - sa || a.id.localeCompare(b.id);
   });
 
-  const sensitivity = input.draft ? "none" : highestSensitivity(sortedFindings);
-  const readiness = deriveReadiness({ findings: sortedFindings, draft: input.draft, complete: input.complete });
-  const artState = input.draft ? "draft" : sortedFindings.length > 0 ? "flagged" : input.complete ? "cleared" : "incomplete";
+  const baseSensitivity = input.draft ? "none" : highestSensitivity(sortedFindings);
+  const sensitivity = input.draft
+    ? "none"
+    : (decision?.effectiveSensitivity ?? highestTier(baseSensitivity, heuristics?.tier ?? "none"));
+  const readiness: Readiness = input.draft
+    ? "draft"
+    : anyAttention
+      ? "needs-review"
+      : deriveReadiness({ findings: sortedFindings, draft: input.draft, complete: input.complete });
+  const artState = input.draft ? "draft" : anyAttention ? "flagged" : input.complete ? "cleared" : "incomplete";
+  const attentionCount = sortedFindings.length + (heuristics?.signals.length ?? 0);
   const shortHead = input.head.slice(0, 8);
   const commitUrl = "https://github.com/" + input.repository + "/pull/" + input.pr + "/commits/" + input.head;
   const compareUrl = "https://github.com/" + input.repository + "/compare/" + input.base + "..." + input.head;
 
-  const firstQuiet = !input.draft && sortedFindings.length === 0 && input.complete && !existing;
+  const firstQuiet = !input.draft && !anyAttention && input.complete && !existing;
   const title = firstQuiet ? "Checked — no flagged paths" : READINESS_TITLE[readiness];
   const summary = input.draft
     ? "Paused while this PR is a draft. Mark it ready for review to re-check."
     : sortedFindings.length > 0
       ? "Sensitive paths changed — verify the flagged areas below before merging."
-      : input.complete
-        ? (firstQuiet
-          ? "No files matched this repository's sensitivity rules in this revision. Rules only check listed paths — reviewers should still check logic and security."
-          : "All clear — no sensitive files remain in this revision.")
-        : "Could not read the full changed-file list" +
-          (input.filesRead !== undefined && input.filesExpected !== undefined
-            ? " (" + input.filesRead + " of " + input.filesExpected + " files)"
-            : "") +
-          ". Check the remaining changed files manually.";
+      : anyAttention
+        ? "Diff heuristics or model review flagged items to check before merging."
+        : input.complete
+          ? (firstQuiet
+            ? "No files matched this repository's sensitivity rules in this revision. Rules only check listed paths — reviewers should still check logic and security."
+            : "All clear — no sensitive files remain in this revision.")
+          : "Could not read the full changed-file list" +
+            (input.filesRead !== undefined && input.filesExpected !== undefined
+              ? " (" + input.filesRead + " of " + input.filesExpected + " files)"
+              : "") +
+            ". Check the remaining changed files manually.";
 
   const lines: string[] = [marker];
 
@@ -167,7 +242,8 @@ export function renderComment(input: {
     lines.push(
       "### canary · " + title,
       "",
-      "**Sensitivity:** `" + sensitivityBarText(sensitivity) + "` · **PR Readiness:** `" + readinessText(readiness) + "`",
+      "**Sensitivity:** `" + sensitivityBarText(sensitivity) + "` · **PR Readiness:** `" + readinessText(readiness) + "`" +
+        (heuristics ? " · **Risk:** `" + heuristics.riskScore + "/100`" : ""),
       "",
       summary,
     );
@@ -176,9 +252,11 @@ export function renderComment(input: {
     const bannerUrl = baseUrl + "/art/banner.svg?state=" + encodeURIComponent(artState) +
       "&sensitivity=" + encodeURIComponent(sensitivity) +
       "&readiness=" + encodeURIComponent(readiness) +
-      "&findings=" + encodeURIComponent(String(sortedFindings.length)) +
+      "&findings=" + encodeURIComponent(String(attentionCount)) +
+      (heuristics ? "&risk=" + encodeURIComponent(String(heuristics.riskScore)) : "") +
       (firstQuiet ? "&firstQuiet=1" : "");
     const bannerAlt = "canary · " + title + " — Sensitivity: " + SENSITIVITY_LABEL[sensitivity] +
+      (heuristics ? " | Risk: " + heuristics.riskScore + "/100" : "") +
       " | PR Readiness: " + readinessText(readiness);
     lines.push(
       "<img src=\"" + bannerUrl + "\" alt=\"" + bannerAlt + "\" width=\"640\" />",
@@ -187,7 +265,31 @@ export function renderComment(input: {
     );
   }
 
-  if (!input.draft && sortedFindings.length > 0) {
+  if (!input.draft && heuristics && heuristics.blastRadius.filesChanged > 0) {
+    lines.push("", formatBlastRadius(heuristics));
+  }
+
+  if (!input.draft && advisory && advisory.source !== "none" && advisory.whatChanged && advisory.checks.length > 0) {
+    const provenance = advisory.source === "llm"
+      ? "AI-assisted summary" + (advisory.citedHunkIds?.length ? " · evidence " + advisory.citedHunkIds.map(id => "`" + safeText(id) + "`").join(", ") : "")
+      : "Rule & heuristic summary";
+    lines.push(
+      "",
+      "#### Review advice",
+      "<sub>" + provenance + "</sub>",
+      "",
+      "**What changed:** " + safeText(advisory.whatChanged),
+    );
+    if (advisory.whyItMatters) {
+      lines.push("", "**Why it matters:** " + safeText(advisory.whyItMatters));
+    }
+    lines.push("", "**What to check:**");
+    for (const check of advisory.checks) {
+      lines.push("- " + safeText(check));
+    }
+  }
+
+  if (!input.draft && anyAttention) {
     const safeMaintainers = normalizeMaintainers(input.maintainers ?? []);
     if (safeMaintainers.length > 0) {
       lines.push("", "**Maintainers:** " + safeMaintainers.map(login => "@" + login).join(", "));
@@ -224,12 +326,50 @@ export function renderComment(input: {
         lines.push("", "</details>");
       }
     }
+    if (heuristics && heuristics.signals.length > 0) {
+      lines.push(
+        "",
+        "#### Heuristic signals",
+        "",
+        "| Severity | Signal | Files | What to check |",
+        "| --- | --- | --- | --- |",
+      );
+      const visibleSignals = heuristics.signals.slice(0, 6);
+      const hiddenSignals = heuristics.signals.slice(6);
+      const signalRow = (signal: typeof heuristics.signals[number]) => {
+        const safeFiles = signal.paths.slice(0, 2).map(p => safeCode(p)).join(", ") +
+          (signal.paths.length > 2 ? " +" + (signal.paths.length - 2) : "");
+        const lineHint = signal.lineNumbers?.length ? " (L" + signal.lineNumbers.slice(0, 3).join(", L") + ")" : "";
+        const titleCell = safeText(signal.title).replace(/\|/g, "&#124;") + lineHint;
+        const actionCell = safeText(signal.action).replace(/\|/g, "&#124;");
+        return "| `" + SENSITIVITY_LABEL[signal.severity] + "` | " + titleCell + " | " + safeFiles + " | " + actionCell + " |";
+      };
+      for (const signal of visibleSignals) {
+        lines.push(signalRow(signal));
+      }
+      if (hiddenSignals.length > 0) {
+        lines.push(
+          "",
+          "<details><summary>Show " + hiddenSignals.length + " more heuristic " + (hiddenSignals.length === 1 ? "signal" : "signals") + "</summary>",
+          "",
+          "| Severity | Signal | Files | What to check |",
+          "| --- | --- | --- | --- |",
+          ...hiddenSignals.map(signalRow),
+          "",
+          "</details>",
+        );
+      }
+    }
+    if (decision) {
+      const note = renderDecisionNote(decision);
+      if (note) lines.push("", note);
+    }
     if (!input.complete) {
       lines.push("", "> **Note:** GitHub did not return the full changed-file list. Check the remaining files manually.");
     }
   }
 
-  if (input.plain && (sortedFindings.length > 0 || existing)) {
+  if (input.plain && (anyAttention || existing)) {
     lines.push("", "```text", ...plainBird(artState), "```");
   }
 

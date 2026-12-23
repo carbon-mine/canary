@@ -10,14 +10,26 @@
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RepositoryReview"] }],
   "triggers": { "crons": ["*/30 * * * *"] },
-  "vars": { "REVIEW_MODE": "shadow", "ALWAYS_COMMENT": "1" },
+  "ai": { "binding": "AI" },
+  "vars": {
+    "REVIEW_MODE": "shadow",
+    "ALWAYS_COMMENT": "1",
+    "ADVISORY_LLM": "1",
+    "HYBRID_MODEL": "1"
+  },
   "env": {
     "staging": {
       "name": "carbon-mine-canary-staging",
       "durable_objects": {
         "bindings": [{ "name": "REPOSITORY", "class_name": "RepositoryReview" }]
       },
-      "vars": { "REVIEW_MODE": "shadow", "ALWAYS_COMMENT": "1" }
+      "ai": { "binding": "AI" },
+      "vars": {
+        "REVIEW_MODE": "shadow",
+        "ALWAYS_COMMENT": "1",
+        "ADVISORY_LLM": "1",
+        "HYBRID_MODEL": "1"
+      }
     }
   }
 }

@@ -9,6 +9,7 @@ canary is Carbon Mine's advisory pull request companion. It watches incoming pul
 Small pull requests can carry big commitments: a workflow edit that changes who can publish a release, an auth change that widens access, a migration that alters stored data, or a doc edit that makes a manual process sound automatic. canary exists to catch those moments early with minimal noise:
 
 - **Rules-first and deterministic:** Every finding comes from an explicit, versioned, credential-free repository policy that can be replayed offline.
+- **Hybrid 3-layer evaluation:** Deterministic path rules (`src/policy.ts`) stay authoritative, layered with in-memory multi-signal heuristics (`src/heuristics.ts`) and optional bounded semantic escalation (`src/decision-engine.ts` -> Clef 2). See [docs/heuristics.md](docs/heuristics.md).
 - **Calm and low-noise:** Routine pull requests stay quiet. When a rule matches, canary posts a single sticky comment and updates it in place as the PR evolves.
 - **Helpful to both maintainers and contributors:** Maintainers see sensitive changes (auth, permissions, CI/workflows, releases, data migrations, public contracts, and self-policy) right away; contributors see which paths matched, why they matter, and what to double-check.
 - **Advisory, never authoritative:** GitHub branch protections and required CI checks remain the source of truth for merging. canary never bypasses protections or holds a merge button.
@@ -70,6 +71,7 @@ npm run policy:check -- test/fixtures/repository-policies.json
 ## Documentation
 
 - [Architecture](docs/architecture.md) — system diagram, modules, and design invariants.
+- [Multi-signal heuristics](docs/heuristics.md) — 3-layer evaluation, 13-detector catalog, risk tiers, dampening rules, and replay fixtures.
 - [Architecture decisions (ADRs)](docs/adr/README.md) — rationale for hosting and platform choices.
 - [Policy promotion](docs/policy-promotion.md) — activation records, self-policy protection, policy-only rollback, and onboarding defaults.
 - [Operator guide](docs/operations.md) — deployment, SVG endpoints, App naming, health checks, rollback runbook, and onboarding repositories.

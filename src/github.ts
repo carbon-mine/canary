@@ -1,8 +1,15 @@
-import { evaluate, type Change, type Rule } from "./policy.js";
+import { evaluate, type Rule } from "./policy.js";
+import { analyzeDiff, type DiffChange } from "./heuristics.js";
+import { createClefAiAdapter, runHybridAssessment } from "./decision-engine.js";
+import { generateVerboseAdvisory, type AdvisoryAiBinding } from "./advisory.js";
+import type { BudgetTracker, RepoVisibility } from "./context.js";
 import { marker, renderComment } from "./comment.js";
 import {
   isTrustedAuthor, maintainersToTag, resolveTrustedMaintainers, type Collaborator,
 } from "./maintainers.js";
+
+const MAX_PATCH_BYTES_PER_FILE = 16_000;
+const MAX_TOTAL_PATCH_BYTES = 128_000;
 
 export type Credentials = {
   APP_ID?: string;
@@ -88,12 +95,19 @@ export async function installationToken(env: Credentials, installation: number, 
 
 export type Pull = {
   number: number; state: string; draft: boolean; changed_files: number;
-  head: { sha: string }; base: { sha: string; ref: string };
+  head: { sha: string }; base: { sha: string; ref: string; repo?: { private?: boolean } };
   user?: { login?: string; type?: string };
   author_association?: string;
 };
 
-type File = { filename: string; previous_filename?: string; status?: string };
+type File = {
+  filename: string;
+  previous_filename?: string;
+  status?: string;
+  patch?: string;
+  additions?: number;
+  deletions?: number;
+};
 type Comment = {
   id: number; body: string | null; issue_url: string;
   user?: { type: string; login: string };
@@ -106,11 +120,28 @@ function sameRevision(a: Pull, b: Pull) {
 }
 
 async function listFiles(path: string, token: string, current: () => boolean) {
-  const files: Change[] = [];
+  const files: DiffChange[] = [];
+  let totalPatchBytes = 0;
   for (let page = 1; page <= 30; page++) {
     const result = await github<File[]>(path + "/files?per_page=100&page=" + page, token);
     if (!current()) return;
-    files.push(...result.data.map(file => ({ path: file.filename, previousPath: file.previous_filename, status: file.status })));
+    for (const file of result.data) {
+      let patch: string | undefined;
+      if (typeof file.patch === "string" && totalPatchBytes < MAX_TOTAL_PATCH_BYTES) {
+        const remaining = MAX_TOTAL_PATCH_BYTES - totalPatchBytes;
+        const limit = Math.min(MAX_PATCH_BYTES_PER_FILE, remaining);
+        patch = file.patch.length > limit ? file.patch.slice(0, limit) : file.patch;
+        totalPatchBytes += patch.length;
+      }
+      files.push({
+        path: file.filename,
+        previousPath: file.previous_filename,
+        status: file.status,
+        ...(patch !== undefined ? { patch } : {}),
+        ...(typeof file.additions === "number" ? { additions: file.additions } : {}),
+        ...(typeof file.deletions === "number" ? { deletions: file.deletions } : {}),
+      });
+    }
     if (!result.next) return { files, truncated: false };
   }
   return { files, truncated: true };
@@ -171,6 +202,12 @@ export async function assessPull(input: {
   cachedMaintainers?: readonly string[];
   tagMaintainers?: boolean;
   alwaysComment?: boolean;
+  ai?: AdvisoryAiBinding;
+  advisoryLlm?: boolean;
+  advisoryModel?: string;
+  hybridModel?: boolean;
+  budget?: BudgetTracker;
+  visibility?: RepoVisibility;
   current: () => boolean;
 }) {
   const { token, number, repository } = input;
@@ -184,7 +221,11 @@ export async function assessPull(input: {
   if (!inventory) return { retry: true as const };
   const { files, truncated } = inventory;
   const findings = evaluate(files, input.policy);
+  const heuristics = pr.draft ? undefined : analyzeDiff(files, { ruleFindings: findings });
   const complete = !truncated && new Set(files.map(file => file.path)).size === pr.changed_files;
+  const visibility: RepoVisibility = input.visibility
+    ?? (pr.base.repo?.private === false ? "public" : pr.base.repo?.private === true ? "private" : "unknown");
+  const hasAttention = findings.length > 0 || Boolean(heuristics && (heuristics.signals.length > 0 || heuristics.tier === "high" || heuristics.tier === "critical"));
   const authorLogin = pr.user?.login;
   let trustedMaintainers: string[];
   let fetchedMaintainers: string[] | undefined;
@@ -192,14 +233,14 @@ export async function assessPull(input: {
     trustedMaintainers = resolveTrustedMaintainers({
       configured: [...input.cachedMaintainers, ...(input.configuredMaintainers ?? [])],
     });
-  } else if (!pr.draft && (findings.length > 0 || input.mode === "shadow")) {
+  } else if (!pr.draft && (hasAttention || input.mode === "shadow")) {
     fetchedMaintainers = await listMaintainers(repoPath, token, input.configuredMaintainers);
     trustedMaintainers = fetchedMaintainers;
   } else {
     trustedMaintainers = resolveTrustedMaintainers({ configured: input.configuredMaintainers });
   }
   const authorTrusted = isTrustedAuthor(authorLogin, trustedMaintainers);
-  const taggedMaintainers = findings.length > 0 && !pr.draft
+  const taggedMaintainers = hasAttention && !pr.draft
     ? maintainersToTag({
       trustedMaintainers,
       authorLogin,
@@ -212,6 +253,40 @@ export async function assessPull(input: {
     : undefined;
   const { data: current } = await github<Pull>(path, token);
   if (!sameRevision(pr, current) || !input.current()) return { retry: true as const };
+
+  // Run optional Cloudflare Workers AI decision escalation & verbose advice only after freshness check.
+  const decision = !pr.draft && heuristics
+    ? await runHybridAssessment({
+      repository,
+      visibility,
+      inferenceEnabled: Boolean(input.hybridModel && input.ai),
+      provider: "cloudflare-clef-2",
+      baseRevision: pr.base.sha,
+      headRevision: pr.head.sha,
+      fresh: true,
+      ruleFindings: findings,
+      heuristics,
+      changes: files,
+      budget: input.budget,
+      adapter: input.ai && input.hybridModel ? createClefAiAdapter(input.ai) : undefined,
+    })
+    : undefined;
+  const advisory = !pr.draft && heuristics
+    ? await generateVerboseAdvisory({
+      repository,
+      visibility,
+      enabled: Boolean(input.advisoryLlm && input.ai),
+      baseRevision: pr.base.sha,
+      headRevision: pr.head.sha,
+      ruleFindings: findings,
+      heuristics,
+      changes: files,
+      ai: input.ai,
+      model: input.advisoryModel,
+      budget: input.budget,
+    })
+    : undefined;
+
   if (input.mode === "comments" && input.slug && comment !== null) {
     const body = renderComment({ repository, pr: number, head: pr.head.sha,
       base: pr.base.sha, findings, complete, draft: pr.draft,
@@ -221,6 +296,9 @@ export async function assessPull(input: {
       authorTrusted,
       authorLogin,
       alwaysComment: input.alwaysComment,
+      heuristics,
+      advisory,
+      decision,
     }, Boolean(comment));
     if (body && body !== comment?.body) {
       const target = comment ? repoPath + "/issues/comments/" + comment.id : comments;
@@ -237,5 +315,14 @@ export async function assessPull(input: {
     filesExpected: pr.changed_files, findings, complete, commentId, closed: false as const, retry: false as const,
     authorTrusted, maintainersCount: trustedMaintainers.length,
     ...(fetchedMaintainers !== undefined ? { fetchedMaintainers } : {}),
+    ...(heuristics ? {
+      riskScore: heuristics.riskScore,
+      heuristicTier: heuristics.tier,
+      signalIds: heuristics.signals.map(s => s.id),
+      patchCoverage: heuristics.blastRadius.patchCoverage,
+      testDelta: heuristics.blastRadius.testDelta,
+    } : {}),
+    ...(decision ? { modelStatus: decision.model.status, modelChoice: decision.model.choice } : {}),
+    ...(advisory ? { advisoryStatus: advisory.status, advisorySource: advisory.source } : {}),
   };
 }
