@@ -12,7 +12,7 @@
           "id": "instance-isolation",
           "category": "isolation",
           "sensitivity": "critical",
-          "question": "Does this change how desktop instances, runtime directories, or local state are isolated?",
+          "question": "Instance isolation or local storage changed",
           "action": "Verify separate instances cannot read, overwrite, or collide on each other's files or state.",
           "paths": ["src/instances/**", "src/runtime/**", "src/storage/**"]
         },
@@ -20,32 +20,32 @@
           "id": "launch-permissions",
           "category": "permissions",
           "sensitivity": "critical",
-          "question": "Does this expand process launch arguments, IPC capabilities, or OS permissions?",
-          "action": "Confirm spawned commands, IPC handlers, and privilege boundaries stay least-privilege.",
+          "question": "Launch arguments, IPC, or OS permissions changed",
+          "action": "Verify spawned commands, IPC handlers, and privilege boundaries stay least-privilege.",
           "paths": ["src/launch/**", "src/ipc/**", "src/permissions/**"]
         },
         {
           "id": "updater-signing",
           "category": "security",
           "sensitivity": "critical",
-          "question": "Does this alter auto-update verification, artifact signing, or trusted update sources?",
-          "action": "Verify signature checks, checksum validation, and update channel pinning remain enforced.",
+          "question": "Auto-update verification or signing changed",
+          "action": "Verify signature checks, checksum validation, and update channel pinning stay enforced.",
           "paths": ["src/updater/**", "scripts/sign*", "build/signing/**"]
         },
         {
           "id": "desktop-release",
           "category": "ci-release",
           "sensitivity": "high",
-          "question": "Does this change which desktop artifacts are built, packaged, or published?",
-          "action": "Confirm CI release gates, pinned dependencies, and packaging targets stay intact.",
+          "question": "Desktop build, packaging, or release workflows changed",
+          "action": "Verify CI release gates, pinned dependencies, and packaging targets stay intact.",
           "paths": [".github/workflows/**", "package-lock.json", "electron-builder.*"]
         },
         {
           "id": "desktop-docs",
           "category": "communication",
           "sensitivity": "medium",
-          "question": "Does this change what users are promised about desktop security, updates, or data handling?",
-          "action": "Check that documented guarantees match the shipped desktop behavior.",
+          "question": "Public security, update, or data-handling docs changed",
+          "action": "Verify documented guarantees match shipped desktop behavior.",
           "paths": ["README.md", "docs/**"]
         }
       ]

@@ -53,6 +53,27 @@ test("Panel guidance requires a complete first assessment with a grounded match"
   assert.doesNotMatch(renderComment(panel, false), /panel-canary|canary-panel|carbon-canary/i);
 });
 
+test("legacy rhetorical Panel prompts normalize to clear declarative copy", () => {
+  const mapped = renderComment({
+    ...commentArgs,
+    repository: "carbon-mine/carbonpanel",
+    findings: [
+      { id: "ci", sensitivity: "high", paths: [".github/workflows/ci.yml"],
+        question: "Does this change who can review, merge, build or publish a release?" },
+      { id: "auth", sensitivity: "critical", paths: ["internal/auth/oidc.go"],
+        question: "Does this change who can sign in or perform an operation?" },
+      { id: "custom", sensitivity: "medium", paths: ["docs/readme.md"],
+        question: "Custom rule heading", action: "Check this specific detail." },
+    ],
+  }, false);
+  assert.match(mapped, /\*\*\[HIGH\] CI & release workflows changed\*\*/);
+  assert.match(mapped, /\*Check:\* Verify required checks, token permissions/);
+  assert.match(mapped, /\*\*\[CRITICAL\] Authentication & access control changed\*\*/);
+  assert.match(mapped, /\*\*\[MEDIUM\] Custom rule heading\*\*/);
+  assert.match(mapped, /\*Check:\* Check this specific detail\./);
+  assert.doesNotMatch(mapped, /Does this change who can review/);
+});
+
 test("webhook verification fails on a changed payload and unknown scope", async () => {
   const text = '{"example":true}';
   const secret = "test fixture";
