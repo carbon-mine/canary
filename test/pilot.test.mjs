@@ -31,7 +31,8 @@ test("comment states and filenames cannot inject a mention or HTML", () => {
   const body = renderComment({ ...commentArgs, findings:
     evaluate([{ path: ".github/workflows/<a>@team.yml" }]) }, false);
   assert.ok(body.startsWith(marker));
-  assert.match(body, /\/art\/banner\.svg\?state=flagged&sensitivity=high&readiness=needs-review&findings=1/);
+  assert.match(body, /\/art\/card\.svg\?state=flagged&sensitivity=high&readiness=needs-review&findings=1/);
+  assert.match(body, /\/art\/perch\.svg\?state=flagged&sensitivity=high/);
   assert.doesNotMatch(body, /<a>|@team/);
   assert.doesNotMatch(body, /panel-canary|canary-panel|carbon-canary/i);
   const plain = renderComment({ ...commentArgs, plain: true, findings:
@@ -85,13 +86,15 @@ test("alwaysComment posts honest Checked notice on quiet PRs and Paused notice o
   assert.match(quiet, /Checked — no flagged paths/);
   assert.match(quiet, /Rules only check listed paths/);
   assert.match(quiet, /firstQuiet=1/);
-  assert.match(quiet, /\/art\/banner\.svg\?state=cleared/);
+  assert.match(quiet, /\/art\/card\.svg\?state=cleared/);
+  assert.match(quiet, /\/art\/perch\.svg\?state=cleared&sensitivity=none/);
   assert.doesNotMatch(quiet, /no sensitivity issues/i);
 
   const draft = renderComment({ ...commentArgs, findings: [], draft: true, alwaysComment: true }, false);
   assert.match(draft, /Paused \(draft\)/);
   assert.match(draft, /readiness=draft/);
-  assert.match(draft, /\/art\/banner\.svg\?state=draft/);
+  assert.match(draft, /\/art\/card\.svg\?state=draft/);
+  assert.match(draft, /\/art\/perch\.svg\?state=draft&sensitivity=none/);
 });
 
 test("webhook verification fails on a changed payload and unknown scope", async () => {

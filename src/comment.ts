@@ -249,19 +249,23 @@ export function renderComment(input: {
     );
   } else {
     const baseUrl = safeBaseUrl(input.artBaseUrl);
-    const bannerUrl = baseUrl + "/art/banner.svg?state=" + encodeURIComponent(artState) +
+    const cardUrl = baseUrl + "/art/card.svg?state=" + encodeURIComponent(artState) +
       "&sensitivity=" + encodeURIComponent(sensitivity) +
       "&readiness=" + encodeURIComponent(readiness) +
       "&findings=" + encodeURIComponent(String(attentionCount)) +
       (heuristics ? "&risk=" + encodeURIComponent(String(heuristics.riskScore)) : "") +
       (firstQuiet ? "&firstQuiet=1" : "");
-    const bannerAlt = "canary · " + title + " — Sensitivity: " + SENSITIVITY_LABEL[sensitivity] +
+    const cardAlt = "canary · " + title + " — Sensitivity: " + SENSITIVITY_LABEL[sensitivity] +
       (heuristics ? " | Risk: " + heuristics.riskScore + "/100" : "") +
       " | PR Readiness: " + readinessText(readiness);
+    const birdUrl = baseUrl + "/art/perch.svg?state=" + encodeURIComponent(artState) + "&sensitivity=" + encodeURIComponent(sensitivity);
+    const birdAlt = "canary perch animation: " + artState;
     lines.push(
-      "<img src=\"" + bannerUrl + "\" alt=\"" + bannerAlt + "\" width=\"640\" />",
+      "<img src=\"" + cardUrl + "\" alt=\"" + cardAlt + "\" width=\"620\" />",
       "",
       summary,
+      "",
+      "<img src=\"" + birdUrl + "\" alt=\"" + birdAlt + "\" width=\"620\" />",
     );
   }
 

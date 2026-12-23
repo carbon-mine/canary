@@ -1,7 +1,9 @@
 <!-- carbon-mine-canary:review:v1 -->
-<img src="https://carbon-mine-canary.naphadeatharv.workers.dev/art/banner.svg?state=flagged&sensitivity=high&readiness=needs-review&findings=1" alt="canary · Needs maintainer review — Sensitivity: HIGH | PR Readiness: NEEDS REVIEW" width="640" />
+<img src="https://carbon-mine-canary.naphadeatharv.workers.dev/art/card.svg?state=flagged&sensitivity=high&readiness=needs-review&findings=1" alt="canary · Needs maintainer review — Sensitivity: HIGH | PR Readiness: NEEDS REVIEW" width="620" />
 
 Sensitive paths changed — verify the flagged areas below before merging.
+
+<img src="https://carbon-mine-canary.naphadeatharv.workers.dev/art/perch.svg?state=flagged&sensitivity=high" alt="canary perch animation: flagged" width="620" />
 
 #### `HIGH` · CI, deployment & dependencies changed
 > Verify required checks, pinned dependencies, and Worker bindings stay intact.

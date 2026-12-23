@@ -116,6 +116,14 @@ test('the Worker authenticates, deduplicates and updates one advisory', { timeou
     const bannerRes = await testWorker.dispatchFetch('http://canary.invalid/art/banner.svg?state=flagged&sensitivity=high&readiness=needs-review&findings=1');
     assert.equal(bannerRes.status, 200);
     assert.match(await bannerRes.text(), /Needs maintainer review/);
+    const cardRes = await testWorker.dispatchFetch('http://canary.invalid/art/card.svg?state=flagged&sensitivity=high&readiness=needs-review&findings=2&risk=24');
+    assert.equal(cardRes.status, 200);
+    const cardSvg = await cardRes.text();
+    assert.match(cardSvg, />24</);
+    assert.match(cardSvg, /stroke-dasharray=/);
+    const perchRes = await testWorker.dispatchFetch('http://canary.invalid/art/perch.svg?state=flagged&sensitivity=high');
+    assert.equal(perchRes.status, 200);
+    assert.match(await perchRes.text(), /p-branch/);
     assert.equal((await testWorker.dispatchFetch('http://canary.invalid/art/canary/unknown.svg')).status, 404);
     assert.equal((await send(2,{...delivery,installation:{id:42}})).status,204);
     const differentRepository = { ...delivery, repository: { id: 19, full_name: "carbon-mine/example-panel" } };
