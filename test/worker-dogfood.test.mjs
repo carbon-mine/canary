@@ -116,10 +116,11 @@ test('the Worker authenticates, deduplicates and updates one advisory', { timeou
     const bannerRes = await testWorker.dispatchFetch('http://canary.invalid/art/banner.svg?state=flagged&sensitivity=high&readiness=needs-review&findings=1');
     assert.equal(bannerRes.status, 200);
     assert.match(await bannerRes.text(), /Needs maintainer review/);
-    const cardRes = await testWorker.dispatchFetch('http://canary.invalid/art/card.svg?state=flagged&sensitivity=high&readiness=needs-review&findings=2&risk=24');
+    const cardRes = await testWorker.dispatchFetch('http://canary.invalid/art/card.svg?state=flagged&sensitivity=high&readiness=needs-review&findings=2&risk=7');
     assert.equal(cardRes.status, 200);
     const cardSvg = await cardRes.text();
-    assert.match(cardSvg, />24</);
+    assert.match(cardSvg, />7</);
+    assert.match(cardSvg, /\/10/);
     assert.match(cardSvg, /stroke-dasharray=/);
     const perchRes = await testWorker.dispatchFetch('http://canary.invalid/art/perch.svg?state=flagged&sensitivity=high');
     assert.equal(perchRes.status, 200);

@@ -13,15 +13,15 @@ test("multi-signal heuristic fixtures match expected dampening, severity, and es
   const commentOnly = load("comment-only");
   const commentRes = analyzeDiff(commentOnly.changes, { ruleFindings: evaluate(commentOnly.changes) });
   assert.equal(commentRes.blastRadius.commentsOnly, true);
-  assert.equal(commentRes.riskScore, 0);
-  assert.equal(commentRes.tier, "none");
+  assert.equal(commentRes.riskScore, 1);
+  assert.equal(commentRes.tier, "low");
   assert.equal(commentRes.shouldEscalateToModel, false);
   assert.ok(commentRes.dampening.includes("comments_only_dampened"));
 
   const testOnly = load("test-only");
   const testRes = analyzeDiff(testOnly.changes, { ruleFindings: evaluate(testOnly.changes) });
   assert.equal(testRes.blastRadius.testsOnly, true);
-  assert.ok(testRes.riskScore <= 19, `expected low/none score for test-only fixture, got ${testRes.riskScore}`);
+  assert.ok(testRes.riskScore <= 3, `expected low score (1-3) for test-only fixture, got ${testRes.riskScore}`);
   assert.equal(testRes.signals.length, 0);
 
   const workflow = load("workflow-escalation");
@@ -29,7 +29,7 @@ test("multi-signal heuristic fixtures match expected dampening, severity, and es
   const wfRes = analyzeDiff(workflow.changes, { ruleFindings: wfFindings });
   assert.ok(wfFindings.some(f => f.id === "release"));
   assert.equal(wfRes.tier, "critical");
-  assert.ok(wfRes.riskScore >= 80);
+  assert.ok(wfRes.riskScore >= 9 && wfRes.riskScore <= 10);
   const wfIds = new Set(wfRes.signals.map(s => s.id));
   assert.ok(wfIds.has("workflow-pull-request-target"));
   assert.ok(wfIds.has("workflow-write-all"));
@@ -72,15 +72,15 @@ test("multi-signal heuristic fixtures match expected dampening, severity, and es
   assert.ok(refRes.escalationReasons.includes("cross_layer_missing_tests"));
 });
 
-test("renderBannerSvg renders optional risk score chip without breaking XML structure", () => {
+test("renderBannerSvg renders optional 1-10 risk score chip without breaking XML structure", () => {
   const svg = renderBannerSvg({
     state: "flagged",
     sensitivity: "critical",
     readiness: "needs-review",
     findingsCount: 2,
-    riskScore: 86,
+    riskScore: 9,
   });
-  assert.match(svg, /RISK 86\/100/);
-  assert.match(svg, /risk 86 of 100/);
+  assert.match(svg, /RISK 9\/10/);
+  assert.match(svg, /risk 9 of 10/);
   assert.doesNotMatch(svg, /<script|<foreignObject/i);
 });

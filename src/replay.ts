@@ -56,7 +56,7 @@ async function replay() {
   const hasPatch = changes.some(c => c.patch !== undefined);
   const heuristics = hybrid || hasPatch ? analyzeDiff(changes, { ruleFindings: findings }) : undefined;
   const advisory = heuristics && shouldGenerateAdvisory({ ruleFindings: findings, heuristics })
-    ? buildDeterministicAdvisory({ ruleFindings: findings, heuristics })
+    ? buildDeterministicAdvisory({ ruleFindings: findings, heuristics, changes })
     : undefined;
   if (format !== "markdown") {
     console.log(JSON.stringify(hybrid ? { findings, heuristics, ...(advisory ? { advisory } : {}) } : findings, null, 2));
@@ -74,7 +74,7 @@ async function replay() {
   if (typeof draft !== "boolean" || typeof complete !== "boolean" || typeof existing !== "boolean") {
     throw new Error("draft, complete and existing must be booleans");
   }
-  const rendered = renderComment({ repository, pr, head, base, draft, complete, findings, plain, heuristics, advisory }, existing);
+  const rendered = renderComment({ repository, pr, head, base, draft, complete, findings, plain, heuristics, advisory, changes }, existing);
   if (rendered) console.log(rendered);
 }
 

@@ -36,10 +36,11 @@ flowchart LR
     L3 -->|"Hunk-ID verified advisory signal"| UI
 ```
 
-- **Layer 1 (`src/policy.ts`):** Deterministic, case-sensitive path rules, sensitivity ranking, readiness derivation, and `selfPolicy` protection. Always authoritative.
-- **Layer 2 (`src/heuristics.ts`):** Pure, in-memory diff inspection that runs 13 targeted detectors, computes blast-radius metrics, applies noise dampening, and scores risk on a `0-100` scale.
+- **Layer 1 (`src/policy.ts`):** Deterministic, case-sensitive path rules, rule sensitivity metadata, readiness derivation, and `selfPolicy` protection. Always authoritative.
+- **Layer 2 (`src/heuristics.ts`):** Pure, in-memory diff inspection that runs 13 targeted detectors, computes blast-radius metrics, applies noise dampening, and synthesizes a single unified **Risk** score on a `1-10` scale (combining path-rule context, diff signals, blast radius, and test discipline).
 - **Layer 3 (`src/decision-engine.ts` -> Clef 2):** Optional, bounded semantic escalation gated by `shouldEscalateToModel`, public visibility, opt-in configuration, secret screening, token budgets, and hunk-ID verification. Never enabled implicitly on private or non-opted-in repositories.
-- **Unified comment UI (`src/comment.ts` + `src/art.ts`):** Renders one escaped sticky PR comment combining Layer 1 findings, Layer 2 risk signals, and (when eligible and verified) Layer 3 advisory context.
+- **Verbose review advice (`src/advisory.ts`):** Bounded Workers AI advisor (`@cf/google/gemma-4-26b-a4b-it` with `@cf/ibm-granite/granite-4.0-h-micro` and file-aware deterministic fallbacks) producing concrete `What changed`, `Why it matters`, `What to check`, and per-file notes.
+- **Unified comment UI (`src/comment.ts` + `src/art.ts`):** Renders one escaped sticky PR comment with a single unified `1-10` Risk card (zero dual-metric contradiction), per-file `+add/-del` and summary tables, collapsible `Other changed files`, and animated perch SVG.
 
 ## Detector catalog
 
@@ -57,12 +58,12 @@ All 13 detectors operate on added or modified diff content in memory and emit st
 | `command-injection` | `injection` | `critical` | 50 | Dynamic shell execution with interpolated inputs (`exec`, `execSync`, `shell: true` with variable strings). | Ignores static literal commands and parameterized `execFile` / argv-array calls. |
 | `sql-injection` | `injection` | `critical` | 50 | String concatenation or template interpolation inside SQL query calls (`db.query`, `execute`, raw `SELECT`/`UPDATE`/`DELETE`). | Allows parameterized queries (`$1`, `?`, bound arrays) and skips comment/doc-only changes. |
 | `destructive-db-ddl` | `database` | `high` | 30 | Destructive schema operations (`DROP TABLE`, `DROP COLUMN`, `TRUNCATE`, irreversible table resets). | Scoped to SQL/migration/data-access files; ignores comments and rollback documentation unless executable. |
-| `ssrf-path-traversal` | `egress-path` | `high` | 26 | Unvalidated user-controlled URLs passed to outbound HTTP clients or path joins without traversal checks. | Avoids flagging hardcoded URLs/static asset paths; checks for variable interpolation in fetch/path sinks. |
+| `ssrf-path-traversal` | `egress-path` | `high` | 26 | Unvalidated user-controlled URLs passed to outbound HTTP clients or unguarded `path.join`/`path.resolve` with user/archive filenames. | Ignores relative `import`/`export` statements, test fixtures, and hunks containing explicit confinement checks (`commonpath`, `OpenRoot`, `filepath.Rel`, `path.relative`, `startsWith`/`HasPrefix`). |
 | `supply-chain-hook` | `supply-chain` | `high` | 28 | Added/modified package lifecycle scripts (`preinstall`, `postinstall`, `prepare`), registry overrides, or piped remote installers (`curl ... \| sh`). | Scoped to manifests, lockfile-adjacent configs, and shell/CI scripts; ignores plain prose docs. |
 | `docs-security-guarantee` | `docs-guarantee` | `low` | 12 | Documentation edits introducing strong security, privacy, compliance, or automatic-guarantee claims. | Scoped to documentation files; never triggers `critical` on wording alone and stays advisory. |
 
 > [!NOTE]
-> For non-dampened changes, detector weights are summed with a blast-radius bonus and clamped to `0-100`. Any `critical` signal floors the score at `80`; any `high` signal floors it at `60`. Layer 1 deterministic rules always remain authoritative.
+> For non-dampened changes, canary computes a single unified **`1-10`** Risk score combining diff-content detectors, calibrated path-rule weights (dampened on trivial 1–2 file edits so routine CI/dependency fixes do not skew `HIGH`), blast radius, and test discipline (rewarding accompanying tests). Any non-test `critical` diff signal floors the score at `9/10`; any `high` diff signal floors it at `7/10`; any non-test policy rule match floors it at `3/10`. Layer 1 deterministic rules always remain visible and authoritative.
 
 ## Blast-radius metrics
 
@@ -77,23 +78,23 @@ Alongside detector matches, Layer 2 computes lightweight structural metrics mode
 
 To preserve contributor trust and avoid noisy false positives on routine edits, Layer 2 applies explicit dampening tags when no critical/high security override is present:
 
-- **`comments_only_dampened`:** Triggered when every changed line in executable files is a comment or whitespace addition/removal. Clears Layer 2 heuristic signals and sets heuristic `riskScore` to `0` (`none`).
-- **`docs_only_dampened`:** Triggered when the PR modifies only documentation files without triggering `docs-security-guarantee`. Clears Layer 2 heuristic signals and sets heuristic `riskScore` to `0` (`none`).
-- **`tests_only_dampened`:** Triggered when the PR changes only test files with no production code modifications. Scales non-critical signal weights and the blast-radius bonus by `0.3` while keeping `critical` signals at full weight.
+- **`comments_only_dampened`:** Triggered when every changed line in executable files is a comment or whitespace addition/removal. Clears Layer 2 heuristic signals and sets `riskScore` to `1` (`low`).
+- **`docs_only_dampened`:** Triggered when the PR modifies only documentation files without triggering `docs-security-guarantee`. Clears Layer 2 heuristic signals and sets `riskScore` to `1` (`low`).
+- **`tests_only_dampened`:** Triggered when the PR changes only test files with no production code modifications. Scales non-critical signal weights, path-rule points, and blast-radius points down while keeping `critical` signals at full weight.
 
 Dampening applies strictly to Layer 2 heuristic scoring. Explicit Layer 1 deterministic policy rules in `src/policy.ts` can never be dampened away.
 
-## Risk-score tiers
+## Risk-score tiers (unified `1-10` scale)
 
-Heuristic scoring clamps total risk to `0-100` and maps it to the same sensitivity vocabulary used across canary:
+canary merges path sensitivity and diff heuristics into a **single unified Risk score from `1` to `10`** so the Status Card, comment body, and perch visuals always agree:
 
 | Score range | Risk tier | Meaning | Typical action |
 | --- | --- | --- | --- |
-| `0-14` | `none` | No meaningful heuristic risk (or safely dampened routine edit). | Stay quiet unless Layer 1 rules matched or an existing sticky comment must update. |
-| `15-34` | `low` | Minor risk signal or small isolated change. | Surface briefly during routine review; do not escalate by default. |
-| `35-59` | `medium` | Moderate risk, unpinned workflow action, doc security guarantee, or ambiguous cross-layer refactor. | Highlight in advisory comment and consider Layer 3 escalation when eligible. |
-| `60-79` | `high` | High-risk security, data-safety, supply-chain, or boundary finding. | Request focused owner review of matched files and hunks before merge. |
-| `80-100` | `critical` | Multiple high-impact signals or critical escalation (e.g., `pull_request_target` + expression injection). | Prominent advisory warning recommending security/owner review before merge. |
+| `1-2` | `low` | Routine docs, tests, or small unflagged change with no rule or heuristic triggers. | `READY` (`Checked`); proceed with normal review. |
+| `3` | `low` | Small, low-churn edit on a policy-tracked path (e.g. minor CI fix) with zero dangerous diff signals. | Calm `REVIEW` badge; quick verification of the matched path. |
+| `4-6` | `medium` | Moderate-to-substantial change across sensitive paths, unpinned action, dependency batch, or cross-layer refactor. | Focused maintainer `REVIEW`; eligible for bounded Clef 2 escalation. |
+| `7-8` | `high` | High-severity diff-content signal (e.g. `write-all`, weak crypto, destructive DDL, unguarded traversal) or very large multi-layer sensitive PR. | Prominent `NEEDS REVIEW` requesting focused security/maintainer verification. |
+| `9-10` | `critical` | Critical diff-content exploit primitive (`pull_request_target`, command injection, SQL injection) or compound critical findings. | Prominent `CRITICAL · NEEDS REVIEW` before merge. |
 
 ## Escalation gating (`shouldEscalateToModel`)
 
@@ -102,8 +103,8 @@ Layer 3 (`src/decision-engine.ts` -> Clef 2) is intentionally conservative and r
 1. **Public + opt-in required:** Downstream Layer 3 execution requires a verified public repository and explicit opt-in configuration.
 2. **Not clearly dampened:** Changes flagged with `comments_only_dampened` or `docs_only_dampened` (when no `docs-security-guarantee` signal fired) never record escalation reasons.
 3. **Escalation reasons:** `shouldEscalateToModel` is `true` when at least one of the following holds:
-   - `ambiguous_risk_band` — heuristic `riskScore` falls in `20-64`.
-   - `unruled_code_risk` — an unruled non-doc, non-test file changed and `riskScore >= 15`.
+   - `ambiguous_risk_band` — unified `riskScore` falls in `4-6`.
+   - `unruled_code_risk` — an unruled non-doc, non-test, non-config production code file changed and `riskScore >= 3`.
    - `cross_layer_missing_tests` — two or more non-test, non-doc layers changed with `testDelta === "missing"`.
    - `docs_security_guarantee` — documentation introduced a security/guarantee claim.
 4. **Budget and secret gates pass:** `src/context.ts` completes secret screening and token budgeting without tripping fail-closed checks.

@@ -31,14 +31,14 @@ test("comment states and filenames cannot inject a mention or HTML", () => {
   const body = renderComment({ ...commentArgs, findings:
     evaluate([{ path: ".github/workflows/<a>@team.yml" }]) }, false);
   assert.ok(body.startsWith(marker));
-  assert.match(body, /\/art\/card\.svg\?state=flagged&sensitivity=high&readiness=needs-review&findings=1/);
-  assert.match(body, /\/art\/perch\.svg\?state=flagged&sensitivity=high/);
+  assert.match(body, /\/art\/card\.svg\?state=flagged&sensitivity=medium&readiness=needs-review&findings=1&risk=4/);
+  assert.match(body, /\/art\/perch\.svg\?state=flagged&sensitivity=medium/);
   assert.doesNotMatch(body, /<a>|@team/);
   assert.doesNotMatch(body, /panel-canary|canary-panel|carbon-canary/i);
   const plain = renderComment({ ...commentArgs, plain: true, findings:
     evaluate([{ path: ".github/workflows/ci.yml" }]) }, false);
-  assert.match(plain, /\[###\.\] HIGH/);
-  assert.match(plain, /NEEDS REVIEW/);
+  assert.match(plain, /\[####\.\.\.\.\.\.\] 4\/10 MEDIUM/);
+  assert.match(plain, /REVIEW/);
   assert.match(plain, /```text/);
   assert.doesNotMatch(plain, /<img /);
 });
@@ -87,7 +87,7 @@ test("alwaysComment posts honest Checked notice on quiet PRs and Paused notice o
   assert.match(quiet, /Rules only check listed paths/);
   assert.match(quiet, /firstQuiet=1/);
   assert.match(quiet, /\/art\/card\.svg\?state=cleared/);
-  assert.match(quiet, /\/art\/perch\.svg\?state=cleared&sensitivity=none/);
+  assert.match(quiet, /\/art\/perch\.svg\?state=cleared&sensitivity=low/);
   assert.doesNotMatch(quiet, /no sensitivity issues/i);
 
   const draft = renderComment({ ...commentArgs, findings: [], draft: true, alwaysComment: true }, false);
@@ -111,6 +111,7 @@ test("compact hunk IDs and decision model confidence render cleanly", () => {
     },
     decision: {
       escalated: true,
+      effectiveRiskScore: 7,
       effectiveSensitivity: "high",
       combined: { action: "flag_rules", reasons: ["explicit_rule_match"], unresolvedPriorSemantic: false },
       model: { status: "completed", choice: "owner", probability: 0.91, confidence: 0.88 },
@@ -125,7 +126,8 @@ test("compact hunk IDs and decision model confidence render cleanly", () => {
     findings: [],
     decision: {
       escalated: true,
-      effectiveSensitivity: "none",
+      effectiveRiskScore: 4,
+      effectiveSensitivity: "medium",
       combined: { action: "flag_semantic", reasons: ["model_owner_review"], unresolvedPriorSemantic: false },
       model: { status: "completed", choice: "owner", probability: 0.42, confidence: 0.21 },
     },
@@ -137,12 +139,54 @@ test("compact hunk IDs and decision model confidence render cleanly", () => {
     findings: [],
     decision: {
       escalated: true,
-      effectiveSensitivity: "none",
+      effectiveRiskScore: 5,
+      effectiveSensitivity: "medium",
       combined: { action: "flag_semantic", reasons: ["model_owner_review"], unresolvedPriorSemantic: false },
       model: { status: "completed", choice: "owner", probability: 0.68, confidence: 0.64 },
     },
   }, false);
   assert.match(medConf, /Leans maintainer review \(64% confidence\)/);
+
+  // Unavailable decision model must not render noisy 'Unavailable (unavailable)' callouts.
+  const unavailableDm = renderComment({
+    ...commentArgs,
+    findings: evaluate([{ path: ".github/workflows/ci.yml" }]),
+    decision: {
+      escalated: true,
+      effectiveRiskScore: 4,
+      effectiveSensitivity: "medium",
+      combined: { action: "flag_rules", reasons: ["explicit_rule_match"], unresolvedPriorSemantic: false },
+      model: { status: "unavailable" },
+    },
+  }, false);
+  assert.doesNotMatch(unavailableDm, /Unavailable \(unavailable\)/i);
+
+  // Per-file delta, notes, and Other changed files fold render cleanly.
+  const withFiles = renderComment({
+    ...commentArgs,
+    findings: evaluate([{ path: ".github/workflows/ci.yml" }]),
+    changes: [
+      { path: ".github/workflows/ci.yml", status: "modified", additions: 12, deletions: 3 },
+      { path: "src/helper.ts", status: "added", additions: 40, deletions: 0 },
+    ],
+    advisory: {
+      status: "generated",
+      source: "llm",
+      whatChanged: "Adjusted CI workflow and added helper module.",
+      whyItMatters: "Touches CI workflow automation.",
+      checks: ["Verify CI steps still run."],
+      fileNotes: {
+        ".github/workflows/ci.yml": "Updated test runner step",
+        "src/helper.ts": "Added formatting helper",
+      },
+    },
+  }, false);
+  assert.match(withFiles, /\| File \| Changes \| Summary \| Inspect \|/);
+  assert.match(withFiles, /\+12\/-3/);
+  assert.match(withFiles, /Updated test runner step/);
+  assert.match(withFiles, /<details><summary>Other changed files \(1\)<\/summary>/);
+  assert.match(withFiles, /src\/helper\.ts/);
+  assert.match(withFiles, /`new`/);
 
   const ordered = renderComment({
     ...commentArgs,

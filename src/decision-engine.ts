@@ -20,16 +20,14 @@ import {
   type TrustedRef,
 } from "./context.js";
 import {
-  highestTier,
   parseUnifiedPatchHunks,
+  RISK_MAX,
+  RISK_MIN,
+  riskScoreToTier,
   type DiffChange,
   type HeuristicAnalysis,
 } from "./heuristics.js";
-import {
-  highestSensitivity,
-  type Finding,
-  type Sensitivity,
-} from "./policy.js";
+import type { Finding, Sensitivity } from "./policy.js";
 
 export type DecisionAdapter = {
   readonly provider: ProviderId;
@@ -77,6 +75,7 @@ export type HybridModelOutcome = {
 
 export type HybridAssessment = {
   combined: CombinedAssessment;
+  effectiveRiskScore: number;
   effectiveSensitivity: Sensitivity;
   model: HybridModelOutcome;
   escalated: boolean;
@@ -211,10 +210,17 @@ function applyAntiFalseClearance(
   };
 }
 
+function normalizeRiskScore(rawScore: number, hasRuleFindings: boolean): number {
+  const clamped = Number.isFinite(rawScore)
+    ? Math.max(RISK_MIN, Math.min(RISK_MAX, Math.round(rawScore)))
+    : RISK_MIN;
+  return hasRuleFindings ? Math.max(3, clamped) : clamped;
+}
+
 function finalizeResult(input: {
   ruleFindings: readonly Finding[];
   heuristics: HeuristicAnalysis;
-  effectiveSensitivity: Sensitivity;
+  effectiveRiskScore: number;
   coverage: CoverageStatus;
   fresh: boolean;
   priorSemanticFlag: boolean;
@@ -238,9 +244,15 @@ function finalizeResult(input: {
     input.priorSemanticFlag,
   );
 
+  const effectiveRiskScore = normalizeRiskScore(
+    input.effectiveRiskScore,
+    input.ruleFindings.length > 0,
+  );
+
   return {
     combined,
-    effectiveSensitivity: input.effectiveSensitivity,
+    effectiveRiskScore,
+    effectiveSensitivity: riskScoreToTier(effectiveRiskScore),
     model: input.modelOutcome,
     escalated: input.escalated,
   };
@@ -250,9 +262,9 @@ export async function runHybridAssessment(
   input: HybridAssessmentInput,
 ): Promise<HybridAssessment> {
   const approvedProviders = input.approvedProviders ?? DEFAULT_APPROVED_PROVIDERS;
-  const effectiveSensitivity = highestTier(
-    highestSensitivity(input.ruleFindings),
-    input.heuristics.tier,
+  const effectiveRiskScore = normalizeRiskScore(
+    input.heuristics.riskScore,
+    input.ruleFindings.length > 0,
   );
   const heuristicCoverage: CoverageStatus =
     input.heuristics.blastRadius.patchCoverage === "complete" ? "complete" : "partial";
@@ -262,7 +274,7 @@ export async function runHybridAssessment(
     return finalizeResult({
       ruleFindings: input.ruleFindings,
       heuristics: input.heuristics,
-      effectiveSensitivity,
+      effectiveRiskScore,
       coverage: heuristicCoverage,
       fresh: false,
       priorSemanticFlag,
@@ -275,7 +287,7 @@ export async function runHybridAssessment(
     return finalizeResult({
       ruleFindings: input.ruleFindings,
       heuristics: input.heuristics,
-      effectiveSensitivity,
+      effectiveRiskScore,
       coverage: heuristicCoverage,
       fresh: true,
       priorSemanticFlag,
@@ -288,7 +300,7 @@ export async function runHybridAssessment(
     return finalizeResult({
       ruleFindings: input.ruleFindings,
       heuristics: input.heuristics,
-      effectiveSensitivity,
+      effectiveRiskScore,
       coverage: heuristicCoverage,
       fresh: true,
       priorSemanticFlag,
@@ -306,7 +318,7 @@ export async function runHybridAssessment(
     return finalizeResult({
       ruleFindings: input.ruleFindings,
       heuristics: input.heuristics,
-      effectiveSensitivity,
+      effectiveRiskScore,
       coverage: heuristicCoverage,
       fresh: true,
       priorSemanticFlag,
@@ -324,7 +336,7 @@ export async function runHybridAssessment(
     return finalizeResult({
       ruleFindings: input.ruleFindings,
       heuristics: input.heuristics,
-      effectiveSensitivity,
+      effectiveRiskScore,
       coverage: heuristicCoverage,
       fresh: true,
       priorSemanticFlag,
@@ -342,7 +354,7 @@ export async function runHybridAssessment(
     return finalizeResult({
       ruleFindings: input.ruleFindings,
       heuristics: input.heuristics,
-      effectiveSensitivity,
+      effectiveRiskScore,
       coverage: heuristicCoverage,
       fresh: true,
       priorSemanticFlag,
@@ -360,7 +372,7 @@ export async function runHybridAssessment(
     return finalizeResult({
       ruleFindings: input.ruleFindings,
       heuristics: input.heuristics,
-      effectiveSensitivity,
+      effectiveRiskScore,
       coverage: heuristicCoverage,
       fresh: true,
       priorSemanticFlag,
@@ -402,7 +414,7 @@ export async function runHybridAssessment(
     return finalizeResult({
       ruleFindings: input.ruleFindings,
       heuristics: input.heuristics,
-      effectiveSensitivity,
+      effectiveRiskScore,
       coverage: heuristicCoverage,
       fresh: true,
       priorSemanticFlag,
@@ -431,7 +443,7 @@ export async function runHybridAssessment(
     return finalizeResult({
       ruleFindings: input.ruleFindings,
       heuristics: input.heuristics,
-      effectiveSensitivity,
+      effectiveRiskScore,
       coverage: "partial",
       fresh: true,
       priorSemanticFlag,
@@ -456,7 +468,7 @@ export async function runHybridAssessment(
     return finalizeResult({
       ruleFindings: input.ruleFindings,
       heuristics: input.heuristics,
-      effectiveSensitivity,
+      effectiveRiskScore,
       coverage,
       fresh: true,
       priorSemanticFlag,
@@ -479,7 +491,7 @@ export async function runHybridAssessment(
       return finalizeResult({
         ruleFindings: input.ruleFindings,
         heuristics: input.heuristics,
-        effectiveSensitivity,
+        effectiveRiskScore,
         coverage,
         fresh: true,
         priorSemanticFlag,
@@ -506,7 +518,7 @@ export async function runHybridAssessment(
     return finalizeResult({
       ruleFindings: input.ruleFindings,
       heuristics: input.heuristics,
-      effectiveSensitivity,
+      effectiveRiskScore,
       coverage,
       fresh: true,
       priorSemanticFlag,
@@ -532,7 +544,7 @@ export async function runHybridAssessment(
     return finalizeResult({
       ruleFindings: input.ruleFindings,
       heuristics: input.heuristics,
-      effectiveSensitivity,
+      effectiveRiskScore,
       coverage,
       fresh: true,
       priorSemanticFlag,
@@ -551,10 +563,17 @@ export async function runHybridAssessment(
     input.budget?.commit(reservationId, parsed.inputTokens);
   }
 
+  // High-confidence semantic owner-review confirmation nudges mid-band risk up by +1 (capped at 7).
+  const modelScore = parsed.confidence ?? parsed.probability;
+  const adjustedRiskScore =
+    parsed.choice === "owner" && modelScore >= 0.7 && effectiveRiskScore < 7
+      ? Math.min(7, effectiveRiskScore + 1)
+      : effectiveRiskScore;
+
   return finalizeResult({
     ruleFindings: input.ruleFindings,
     heuristics: input.heuristics,
-    effectiveSensitivity,
+    effectiveRiskScore: adjustedRiskScore,
     coverage,
     fresh: true,
     priorSemanticFlag,

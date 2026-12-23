@@ -280,6 +280,7 @@ export async function assessPull(input: {
       headRevision: pr.head.sha,
       ruleFindings: findings,
       heuristics,
+      effectiveRiskScore: decision?.effectiveRiskScore ?? heuristics.riskScore,
       changes: files,
       ai: input.ai,
       model: input.advisoryModel,
@@ -299,6 +300,7 @@ export async function assessPull(input: {
       heuristics,
       advisory,
       decision,
+      changes: files,
     }, Boolean(comment));
     if (body && body !== comment?.body) {
       const target = comment ? repoPath + "/issues/comments/" + comment.id : comments;
@@ -316,8 +318,8 @@ export async function assessPull(input: {
     authorTrusted, maintainersCount: trustedMaintainers.length,
     ...(fetchedMaintainers !== undefined ? { fetchedMaintainers } : {}),
     ...(heuristics ? {
-      riskScore: heuristics.riskScore,
-      heuristicTier: heuristics.tier,
+      riskScore: decision?.effectiveRiskScore ?? heuristics.riskScore,
+      heuristicTier: decision?.effectiveSensitivity ?? heuristics.tier,
       signalIds: heuristics.signals.map(s => s.id),
       patchCoverage: heuristics.blastRadius.patchCoverage,
       testDelta: heuristics.blastRadius.testDelta,

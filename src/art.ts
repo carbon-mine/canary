@@ -425,6 +425,7 @@ function readinessMeta(
   readiness: Readiness,
   sensitivity: Sensitivity,
   findingsCount?: number,
+  compactReview = false,
 ): { label: string; color: string } {
   const safeCount = typeof findingsCount === "number" && Number.isFinite(findingsCount) && findingsCount > 0
     ? Math.floor(findingsCount)
@@ -435,7 +436,10 @@ function readinessMeta(
       return { label: "READY", color: "#3fb950" };
     case "needs-review": {
       const reviewColor = sensitivity !== "none" ? SENSITIVITY_META[sensitivity].color : "#d29922";
-      const label = safeCount > 0 ? `NEEDS REVIEW (${safeCount})` : "NEEDS REVIEW";
+      const verb = compactReview && (sensitivity === "low" || sensitivity === "medium")
+        ? "REVIEW"
+        : "NEEDS REVIEW";
+      const label = safeCount > 0 ? `${verb} (${safeCount})` : verb;
       return { label, color: reviewColor };
     }
     case "draft":
@@ -445,6 +449,21 @@ function readinessMeta(
     case "pending":
       return { label: "CHECKING...", color: "#58a6ff" };
   }
+}
+
+function normalizeScaleTen(riskScore?: number): number | undefined {
+  if (typeof riskScore !== "number" || !Number.isFinite(riskScore)) return undefined;
+  const rounded = Math.round(riskScore);
+  if (rounded <= 0) return 1;
+  if (rounded <= 10) return rounded;
+  return Math.max(1, Math.min(10, Math.round(rounded / 10)));
+}
+
+function tierForScaleTen(score: number): Exclude<Sensitivity, "none"> {
+  if (score >= 9) return "critical";
+  if (score >= 7) return "high";
+  if (score >= 4) return "medium";
+  return "low";
 }
 
 function renderReadinessIcon(readiness: Readiness): string {
@@ -557,9 +576,7 @@ export function renderBannerSvg(options: {
   theme?: ArtTheme;
 }): string {
   const { state, sensitivity, readiness, findingsCount, firstQuiet = false, riskScore, theme = "auto" } = options;
-  const clampedRisk = typeof riskScore === "number" && Number.isFinite(riskScore)
-    ? Math.max(0, Math.min(100, Math.round(riskScore)))
-    : undefined;
+  const clampedRisk = normalizeScaleTen(riskScore);
   const sens = SENSITIVITY_META[sensitivity];
   const ready = readinessMeta(readiness, sensitivity, findingsCount);
   const timing = hopValuesForState(state);
@@ -633,9 +650,9 @@ export function renderBannerSvg(options: {
 
   const badgeWidth = Math.max(66, Math.round(badge.length * 7.2 + 22));
   const badgeX = 622 - badgeWidth;
-  const ariaLabel = escapeXml(`canary: ${headline} — sensitivity ${sens.label.toLowerCase()}${clampedRisk !== undefined ? `, risk ${clampedRisk} of 100` : ""}, readiness ${ready.label.toLowerCase()}`);
+  const ariaLabel = escapeXml(`canary: ${headline} — sensitivity ${sens.label.toLowerCase()}${clampedRisk !== undefined ? `, risk ${clampedRisk} of 10` : ""}, readiness ${ready.label.toLowerCase()}`);
   const riskChip = clampedRisk !== undefined
-    ? `<text x="422" y="63" text-anchor="end" class="${clampedRisk >= 35 ? "sens-text" : "muted"}" font-family="${MONO_FONT}" font-size="9.5" font-weight="700" letter-spacing="0.06em">RISK ${clampedRisk}/100</text>`
+    ? `<text x="422" y="63" text-anchor="end" class="${clampedRisk >= 4 ? "sens-text" : "muted"}" font-family="${MONO_FONT}" font-size="9.5" font-weight="700" letter-spacing="0.06em">RISK ${clampedRisk}/10</text>`
     : "";
 
   return [
@@ -674,7 +691,41 @@ export function renderBannerSvg(options: {
   ].join("");
 }
 
-/** Full-width 500x122 status card sized for crisp readability across desktop, split-pane, and mobile GitHub views. */
+function darkTierColor(tier: Sensitivity, cleared: boolean): string {
+  if (cleared) return DARK_GREEN;
+  switch (tier) {
+    case "critical": return "#f85149";
+    case "high": return "#db6d28";
+    case "medium": return "#d29922";
+    case "low": return "#58a6ff";
+    default: return DARK_GREEN;
+  }
+}
+
+function lightTierColor(tier: Sensitivity, cleared: boolean): string {
+  if (cleared) return LIGHT_GREEN;
+  switch (tier) {
+    case "critical": return "#cf222e";
+    case "high": return "#bc4c00";
+    case "medium": return "#9a6700";
+    case "low": return "#0969da";
+    default: return LIGHT_GREEN;
+  }
+}
+
+function fallbackScoreForTier(state: ArtState, sensitivity: Sensitivity): number | undefined {
+  if (state === "draft") return undefined;
+  if (state === "cleared") return 1;
+  switch (sensitivity) {
+    case "critical": return 9;
+    case "high": return 7;
+    case "medium": return 5;
+    case "low": return 3;
+    default: return 1;
+  }
+}
+
+/** Full-width 500x122 status card with unified 1-10 Risk gauge + tier badge and PR Readiness pill. */
 export function renderStatusCardSvg(options: {
   state: ArtState;
   sensitivity: Sensitivity;
@@ -685,38 +736,30 @@ export function renderStatusCardSvg(options: {
   theme?: ArtTheme;
 }): string {
   const { state, sensitivity, readiness, findingsCount, firstQuiet = false, riskScore, theme = "auto" } = options;
-  const clampedRisk = typeof riskScore === "number" && Number.isFinite(riskScore)
-    ? Math.max(0, Math.min(100, Math.round(riskScore)))
-    : undefined;
-  const sens = SENSITIVITY_META[sensitivity];
-  const ready = readinessMeta(readiness, sensitivity, findingsCount);
+  const isDraft = state === "draft";
+  const isCleared = state === "cleared" || readiness === "ready";
+  const normalizedRisk = isDraft ? undefined : (normalizeScaleTen(riskScore) ?? fallbackScoreForTier(state, sensitivity));
+  const unifiedTier: Sensitivity = isDraft
+    ? "none"
+    : normalizedRisk !== undefined
+      ? tierForScaleTen(normalizedRisk)
+      : sensitivity;
+
+  const ready = readinessMeta(readiness, unifiedTier, findingsCount, true);
   const headline = bannerHeadline(state, firstQuiet);
-  const badge = bannerBadge(state, firstQuiet);
-  const badgeColor = state === "flagged" && sensitivity !== "none" ? sens.color : STATE_META[state].color;
-  const riskColor = clampedRisk === undefined
-    ? DARK_PALETTE.muted
-    : clampedRisk >= 80 ? "#f85149"
-      : clampedRisk >= 60 ? "#db6d28"
-        : clampedRisk >= 35 ? "#d29922"
-          : clampedRisk >= 15 ? "#58a6ff"
-            : DARK_GREEN;
-  const lightRiskColor = clampedRisk === undefined
-    ? LIGHT_PALETTE.muted
-    : clampedRisk >= 80 ? "#cf222e"
-      : clampedRisk >= 60 ? "#bc4c00"
-        : clampedRisk >= 35 ? "#9a6700"
-          : clampedRisk >= 15 ? "#0969da"
-            : LIGHT_GREEN;
-  const lightSensColor = sensitivity === "critical" ? "#cf222e"
-    : sensitivity === "high" ? "#bc4c00"
-      : sensitivity === "medium" ? "#9a6700"
-        : sensitivity === "low" ? "#0969da"
-          : LIGHT_GREEN;
-  const lightBadgeColor = badgeColor === "#f85149" ? "#cf222e"
-    : badgeColor === "#db6d28" ? "#bc4c00"
-      : badgeColor === "#d29922" ? "#9a6700"
-        : badgeColor === "#58a6ff" ? "#0969da"
-          : lightColor(badgeColor);
+  const tierLabel = isDraft ? "PAUSED" : SENSITIVITY_META[unifiedTier].label;
+  const badge = state === "flagged" ? tierLabel : bannerBadge(state, firstQuiet);
+
+  const riskAccentDark = isDraft ? DARK_PALETTE.muted : darkTierColor(unifiedTier, isCleared);
+  const riskAccentLight = isDraft ? LIGHT_PALETTE.muted : lightTierColor(unifiedTier, isCleared);
+  const badgeColor = state === "flagged" ? riskAccentDark : STATE_META[state].color;
+  const lightBadgeColor = state === "flagged"
+    ? riskAccentLight
+    : badgeColor === "#f85149" ? "#cf222e"
+      : badgeColor === "#db6d28" ? "#bc4c00"
+        : badgeColor === "#d29922" ? "#9a6700"
+          : badgeColor === "#58a6ff" ? "#0969da"
+            : lightColor(badgeColor);
   const lightReadyColor = ready.color === "#f85149" ? "#cf222e"
     : ready.color === "#db6d28" ? "#bc4c00"
       : ready.color === "#d29922" ? "#9a6700"
@@ -732,11 +775,13 @@ export function renderStatusCardSvg(options: {
     `.badge-text{fill:${badgeColor}}`,
     `.accent-bar{fill:url(#topBarDark)}`,
     `.risk-track{stroke:rgba(255,255,255,0.13);fill:none}`,
-    `.risk-arc{stroke:${riskColor};fill:none}`,
+    `.risk-arc{stroke:${riskAccentDark};fill:none}`,
     `.risk-num{fill:${DARK_PALETTE.text}}`,
+    `.risk-tier-pill{fill:${riskAccentDark};fill-opacity:0.15;stroke:${riskAccentDark};stroke-opacity:0.55;stroke-width:1}`,
+    `.risk-tier-text{fill:${riskAccentDark}}`,
+    `.pip-fill{fill:${riskAccentDark}}`,
+    `.pip-empty{fill:rgba(255,255,255,0.10)}`,
     `.beacon-ring{fill:${badgeColor};fill-opacity:0.22}`,
-    `.seg-fill{fill:${sens.color}}`,
-    `.sens-text{fill:${sens.color}}`,
     `.accent{fill:${ready.color}}`,
     `.accent-stroke{stroke:${ready.color}}`,
     `.ready-pill{fill:${ready.color};fill-opacity:0.15;stroke:${ready.color};stroke-opacity:0.58;stroke-width:1}`,
@@ -747,11 +792,13 @@ export function renderStatusCardSvg(options: {
     `.badge-text{fill:${lightBadgeColor}}`,
     `.accent-bar{fill:url(#topBarLight)}`,
     `.risk-track{stroke:rgba(0,0,0,0.11);fill:none}`,
-    `.risk-arc{stroke:${lightRiskColor};fill:none}`,
+    `.risk-arc{stroke:${riskAccentLight};fill:none}`,
     `.risk-num{fill:${LIGHT_PALETTE.text}}`,
+    `.risk-tier-pill{fill:${riskAccentLight};fill-opacity:0.10;stroke:${riskAccentLight};stroke-opacity:0.48;stroke-width:1}`,
+    `.risk-tier-text{fill:${riskAccentLight}}`,
+    `.pip-fill{fill:${riskAccentLight}}`,
+    `.pip-empty{fill:rgba(0,0,0,0.09)}`,
     `.beacon-ring{fill:${lightBadgeColor};fill-opacity:0.18}`,
-    `.seg-fill{fill:${lightSensColor}}`,
-    `.sens-text{fill:${lightSensColor}}`,
     `.accent{fill:${lightReadyColor}}`,
     `.accent-stroke{stroke:${lightReadyColor}}`,
     `.ready-pill{fill:${lightReadyColor};fill-opacity:0.10;stroke:${lightReadyColor};stroke-opacity:0.50;stroke-width:1}`,
@@ -764,68 +811,69 @@ export function renderStatusCardSvg(options: {
 
   const extraCss = [
     cardThemeCss,
-    `@keyframes segPulse{0%,100%{opacity:1}50%{opacity:0.48}}`,
-    `.seg-critical{animation:segPulse 1.2s ease-in-out infinite}`,
+    `@keyframes pipPulse{0%,100%{opacity:1}50%{opacity:0.48}}`,
+    `.pip-critical{animation:pipPulse 1.2s ease-in-out infinite}`,
     `@keyframes readyPulse{0%,100%{opacity:1}50%{opacity:0.4}}`,
     `.ready-dot{animation:readyPulse 1.6s ease-in-out infinite}`,
     `@keyframes ringPing{0%{r:5;opacity:0.55}100%{r:11;opacity:0}}`,
     `.ping-ring{animation:ringPing 2.2s ease-out infinite}`,
-    `@media (prefers-reduced-motion: reduce){.seg-critical,.ready-dot,.ping-ring{animation:none}.ping-ring{opacity:0}}`,
+    `@media (prefers-reduced-motion: reduce){.pip-critical,.ready-dot,.ping-ring{animation:none}.ping-ring{opacity:0}}`,
   ].join("");
 
-  const hasRisk = clampedRisk !== undefined;
-  const segWidth = hasRisk ? 22 : 34;
-  const segGap = hasRisk ? 4 : 6;
-  const segStart = 18;
-  const segments: string[] = [];
-  for (let i = 0; i < 4; i++) {
-    const sx = segStart + i * (segWidth + segGap);
-    if (i < sens.segments) {
-      const pulseClass = sensitivity === "critical" ? ` seg-critical` : "";
-      const anim = sensitivity === "critical"
-        ? `<animate attributeName="opacity" values="1;0.48;1" dur="1.2s" begin="${(i * 0.14).toFixed(2)}s" repeatCount="indefinite"/>`
+  const r = 14;
+  const circ = 2 * Math.PI * r;
+  const dash = normalizedRisk !== undefined ? ((normalizedRisk / 10) * circ).toFixed(2) : "0";
+  const gap = circ.toFixed(2);
+  const riskArc = normalizedRisk !== undefined
+    ? `<circle class="risk-arc" cx="0" cy="0" r="${r}" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="${dash} ${gap}" transform="rotate(-90)"/>`
+    : `<text x="0" y="4" text-anchor="middle" class="muted" font-family="${MONO_FONT}" font-size="12" font-weight="700">—</text>`;
+
+  const scoreText = normalizedRisk !== undefined
+    ? `<text x="64" y="95" font-family="${MONO_FONT}" font-weight="700"><tspan class="risk-num" font-size="20">${normalizedRisk}</tspan><tspan class="muted" font-size="11.5">/10</tspan></text>`
+    : `<text x="64" y="94" class="muted" font-family="${MONO_FONT}" font-size="14" font-weight="700">PAUSED</text>`;
+
+  const tierPillX = normalizedRisk !== undefined && normalizedRisk >= 10 ? 124 : 114;
+  const tierPillWidth = Math.max(52, Math.round(tierLabel.length * 7.2 + 18));
+  const tierPill = normalizedRisk !== undefined
+    ? [
+      `<rect class="risk-tier-pill" x="${tierPillX}" y="78" width="${tierPillWidth}" height="20" rx="10"/>`,
+      `<text x="${(tierPillX + tierPillWidth / 2).toFixed(1)}" y="91.5" text-anchor="middle" class="risk-tier-text" font-family="${MONO_FONT}" font-size="10" font-weight="700" letter-spacing="0.06em">${escapeXml(tierLabel)}</text>`,
+    ].join("")
+    : "";
+
+  // 10-pip mini meter communicating the 1-10 scale cleanly alongside the radial gauge.
+  const pips: string[] = [];
+  const pipCount = 10;
+  const pipW = 14;
+  const pipGap = 4;
+  const pipStartX = 64;
+  for (let i = 0; i < pipCount; i++) {
+    const px = pipStartX + i * (pipW + pipGap);
+    const filled = normalizedRisk !== undefined && i < normalizedRisk;
+    if (filled) {
+      const pulseClass = unifiedTier === "critical" ? " pip-critical" : "";
+      const anim = unifiedTier === "critical"
+        ? `<animate attributeName="opacity" values="1;0.48;1" dur="1.2s" begin="${(i * 0.08).toFixed(2)}s" repeatCount="indefinite"/>`
         : "";
-      segments.push(`<rect class="seg-fill${pulseClass}" x="${sx}" y="85" width="${segWidth}" height="14" rx="3.5">${anim}</rect>`);
+      pips.push(`<rect class="pip-fill${pulseClass}" x="${px}" y="104" width="${pipW}" height="4" rx="2">${anim}</rect>`);
     } else {
-      segments.push(`<rect class="track" x="${sx}" y="85" width="${segWidth}" height="14" rx="3.5"/>`);
+      pips.push(`<rect class="pip-empty" x="${px}" y="104" width="${pipW}" height="4" rx="2"/>`);
     }
   }
-  const segEnd = segStart + 4 * segWidth + 3 * segGap;
-  const noneCheck = sensitivity === "none"
-    ? `<circle class="sens-badge" cx="${segEnd + 11}" cy="92" r="5.5"/><path class="sens-check" d="M${segEnd + 8.2} 92l1.9 1.9 3.5-3.7"/>`
-    : "";
-  const sensTextX = sensitivity === "none" ? segEnd + 22 : segEnd + 8;
 
-  const riskSection = hasRisk ? (() => {
-    const r = 12;
-    const circ = 2 * Math.PI * r;
-    const dash = ((clampedRisk / 100) * circ).toFixed(2);
-    const gap = circ.toFixed(2);
-    const arc = clampedRisk > 0
-      ? `<circle class="risk-arc" cx="0" cy="0" r="${r}" stroke-width="3" stroke-linecap="round" stroke-dasharray="${dash} ${gap}" transform="rotate(-90)"/>`
-      : "";
-    return [
-      `<line class="divider" x1="196" y1="60" x2="196" y2="104"/>`,
-      `<text x="210" y="70" class="muted" font-family="${MONO_FONT}" font-size="10.5" font-weight="700" letter-spacing="0.08em">RISK</text>`,
-      `<g transform="translate(224, 92)">`,
-      `<circle class="risk-track" cx="0" cy="0" r="${r}" stroke-width="3"/>`,
-      arc,
-      `</g>`,
-      `<text x="243" y="97" font-family="${MONO_FONT}" font-weight="700"><tspan class="risk-num" font-size="15.5">${clampedRisk}</tspan><tspan class="muted" font-size="10">/100</tspan></text>`,
-    ].join("");
-  })() : "";
-
-  const rightDividerX = hasRisk ? 308 : 274;
-  const pillX = hasRisk ? 322 : 292;
+  const rightDividerX = 270;
+  const pillX = 286;
   const pillWidth = 482 - pillX;
-  const readyFontSizeNum = ready.label.length > 15 ? 10 : 11.5;
+  const readyFontSizeNum = ready.label.length > 15 ? 10.5 : 11.5;
   const prefixWidth = 22;
   const approxTextWidth = ready.label.length * readyFontSizeNum * 0.60;
   const groupX = Math.max(pillX + 10, pillX + (pillWidth - (prefixWidth + approxTextWidth)) / 2).toFixed(1);
 
   const badgeWidth = Math.max(72, Math.round(badge.length * 7.6 + 24));
   const badgeX = 482 - badgeWidth;
-  const ariaLabel = escapeXml(`canary: ${headline} — sensitivity ${sens.label.toLowerCase()}${hasRisk ? `, risk ${clampedRisk} of 100` : ""}, readiness ${ready.label.toLowerCase()}`);
+  const ariaLabel = escapeXml(
+    `canary: ${headline} — ${normalizedRisk !== undefined ? `risk ${normalizedRisk} of 10 (${tierLabel.toLowerCase()})` : "risk paused"}, readiness ${ready.label.toLowerCase()}`,
+  );
 
   const defs = [
     `<defs>`,
@@ -841,7 +889,7 @@ export function renderStatusCardSvg(options: {
     `<svg xmlns="http://www.w3.org/2000/svg" width="500" height="122" viewBox="0 0 500 122" role="img" aria-label="${ariaLabel}">`,
     `<title>${ariaLabel}</title>`,
     defs,
-    buildThemeStyle(theme, ready.color, extraCss, sens.color),
+    buildThemeStyle(theme, ready.color, extraCss, riskAccentDark),
     `<rect class="status-card" x="0.5" y="0.5" width="499" height="121" rx="12"/>`,
     `<g clip-path="url(#cardClip)">`,
     `<rect class="accent-bar" x="0" y="0" width="500" height="3.5"/>`,
@@ -852,15 +900,18 @@ export function renderStatusCardSvg(options: {
     `<rect class="badge-pill" x="${badgeX}" y="18" width="${badgeWidth}" height="22" rx="11"/>`,
     `<text x="${(badgeX + badgeWidth / 2).toFixed(1)}" y="32.5" text-anchor="middle" class="badge-text" font-family="${MONO_FONT}" font-size="10.5" font-weight="700" letter-spacing="0.06em">${escapeXml(badge)}</text>`,
     `<line class="divider" x1="18" y1="50" x2="482" y2="50"/>`,
-    `<text x="18" y="70" class="muted" font-family="${MONO_FONT}" font-size="10.5" font-weight="700" letter-spacing="0.08em">SENSITIVITY</text>`,
-    ...segments,
-    noneCheck,
-    `<text x="${sensTextX}" y="96" class="sens-text" font-family="${MONO_FONT}" font-size="${hasRisk ? "11.5" : "13"}" font-weight="700">${escapeXml(sens.label)}</text>`,
-    riskSection,
-    `<line class="divider" x1="${rightDividerX}" y1="60" x2="${rightDividerX}" y2="104"/>`,
-    `<text x="${pillX}" y="70" class="muted" font-family="${MONO_FONT}" font-size="10.5" font-weight="700" letter-spacing="0.08em">PR READINESS</text>`,
-    `<rect class="ready-pill" x="${pillX}" y="79" width="${pillWidth}" height="26" rx="13"/>`,
-    `<g class="ready-group" transform="translate(${groupX}, 55.5)">`,
+    `<text x="18" y="69" class="muted" font-family="${MONO_FONT}" font-size="10.5" font-weight="700" letter-spacing="0.08em">RISK</text>`,
+    `<g transform="translate(38, 93)">`,
+    `<circle class="risk-track" cx="0" cy="0" r="${r}" stroke-width="3.5"/>`,
+    riskArc,
+    `</g>`,
+    scoreText,
+    tierPill,
+    ...pips,
+    `<line class="divider" x1="${rightDividerX}" y1="60" x2="${rightDividerX}" y2="108"/>`,
+    `<text x="${pillX}" y="69" class="muted" font-family="${MONO_FONT}" font-size="10.5" font-weight="700" letter-spacing="0.08em">PR READINESS</text>`,
+    `<rect class="ready-pill" x="${pillX}" y="79" width="${pillWidth}" height="28" rx="14"/>`,
+    `<g class="ready-group" transform="translate(${groupX}, 56.5)">`,
     `<circle class="accent ready-dot" cx="3.5" cy="36.5" r="3.5"><animate attributeName="opacity" values="1;0.4;1" dur="1.6s" repeatCount="indefinite"/></circle>`,
     renderReadinessIcon(readiness),
     `<text x="25" y="40.5" class="accent" font-family="${MONO_FONT}" font-size="${readyFontSizeNum}" font-weight="700" letter-spacing="0.03em">${escapeXml(ready.label)}</text>`,

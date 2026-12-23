@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   DEFAULT_ADVISORY_MODEL,
+  FALLBACK_ADVISORY_MODEL,
+  buildDeterministicAdvisory,
   generateVerboseAdvisory,
   parseAdvisoryResponse,
   shouldGenerateAdvisory,
@@ -10,8 +12,8 @@ import { BudgetTracker } from "../dist/context.js";
 
 function makeHeuristics(overrides = {}) {
   return {
-    version: "1",
-    riskScore: 68,
+    version: "4",
+    riskScore: 7,
     tier: "high",
     signals: [
       {
@@ -123,9 +125,28 @@ test("parseAdvisoryResponse sanitizes mentions, HTML, URLs, drops unknown hunk I
     }),
   }, ["h1"]);
   assert.equal(longParsed.ok, true);
-  assert.ok(longParsed.value.whatChanged.length <= 450);
+  assert.ok(longParsed.value.whatChanged.length <= 650);
   assert.ok(longParsed.value.whatChanged.endsWith(".") || longParsed.value.whatChanged.endsWith("…"));
   assert.doesNotMatch(longParsed.value.whatChanged, /truncatio$|boundar$/);
+
+  // Missing trailing periods are normalized and fileNotes only keeps valid paths.
+  const normalized = parseAdvisoryResponse({
+    response: JSON.stringify({
+      whatChanged: "Updated workflow timeout to 15 minutes",
+      whyItMatters: "Prevents stuck runners from blocking CI queues",
+      checks: ["Confirm 15 minutes covers slow integration tests"],
+      fileNotes: {
+        ".github/workflows/ci.yml": "Sets timeout-minutes on build job",
+        "nonexistent/hallucinated.ts": "Should be stripped",
+      },
+      citedHunkIds: ["h1"],
+    }),
+  }, ["h1"], [".github/workflows/ci.yml"]);
+  assert.equal(normalized.ok, true);
+  assert.equal(normalized.value.whatChanged, "Updated workflow timeout to 15 minutes.");
+  assert.equal(normalized.value.whyItMatters, "Prevents stuck runners from blocking CI queues.");
+  assert.equal(normalized.value.checks[0], "Confirm 15 minutes covers slow integration tests.");
+  assert.deepEqual(normalized.value.fileNotes, { ".github/workflows/ci.yml": "Sets timeout-minutes on build job" });
 });
 
 test("generateVerboseAdvisory invokes Workers AI with default model and falls back cleanly on errors/gates", async () => {
@@ -193,8 +214,44 @@ test("generateVerboseAdvisory invokes Workers AI with default model and falls ba
   assert.equal(overBudget.status, "budget_exhausted");
   assert.equal(overBudget.source, "deterministic");
 
-  // Unbound AI falls back cleanly to deterministic advice.
+  // Unbound AI falls back cleanly to file-aware deterministic advice.
   const disabled = await generateVerboseAdvisory({ ...baseInput, ai: undefined });
   assert.equal(disabled.status, "disabled");
   assert.equal(disabled.source, "deterministic");
+  assert.match(disabled.whatChanged, /\.github\/workflows\/ci\.yml/);
+  assert.match(disabled.whyItMatters, /7\/10 \(HIGH\)/);
+
+  // When primary model fails, automatically falls back to FALLBACK_ADVISORY_MODEL before deterministic.
+  const tried = [];
+  const recovered = await generateVerboseAdvisory({
+    ...baseInput,
+    ai: {
+      async run(model) {
+        tried.push(model);
+        if (model === DEFAULT_ADVISORY_MODEL) throw new Error("primary quota exceeded");
+        return {
+          response: JSON.stringify({
+            whatChanged: "Added write-all permissions in .github/workflows/ci.yml.",
+            whyItMatters: "Rated 7/10 because broad token scopes widen CI blast radius.",
+            checks: ["Scope permissions in .github/workflows/ci.yml to contents: read."],
+            fileNotes: { ".github/workflows/ci.yml": "Grants write-all workflow token permissions" },
+            citedHunkIds: ["h1"],
+          }),
+        };
+      },
+    },
+  });
+  assert.deepEqual(tried, [DEFAULT_ADVISORY_MODEL, FALLBACK_ADVISORY_MODEL]);
+  assert.equal(recovered.status, "generated");
+  assert.equal(recovered.source, "llm");
+  assert.equal(recovered.model, FALLBACK_ADVISORY_MODEL);
+  assert.deepEqual(recovered.fileNotes, { ".github/workflows/ci.yml": "Grants write-all workflow token permissions" });
+
+  const det = buildDeterministicAdvisory({
+    ruleFindings: baseInput.ruleFindings,
+    heuristics: makeHeuristics(),
+    changes: [{ path: ".github/workflows/ci.yml", status: "modified", additions: 4, deletions: 1 }],
+  });
+  assert.match(det.whatChanged, /\+4\/-1/);
+  assert.equal(det.fileNotes?.[".github/workflows/ci.yml"], "Modified (+4/-1)");
 });

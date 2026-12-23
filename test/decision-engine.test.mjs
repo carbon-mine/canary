@@ -34,15 +34,15 @@ function makeHeuristics(overrides = {}) {
     ...(overrides.blastRadius ?? {}),
   };
   return {
-    version: "1",
-    riskScore: 45,
+    version: "4",
+    riskScore: 5,
     tier: "medium",
     signals: [
       {
         id: "auth-guard",
         category: "permissions",
         severity: "medium",
-        weight: 45,
+        weight: 24,
         title: "Authorization condition modified",
         action: "Verify role checks remain minimal.",
         paths: ["src/auth.ts"],
@@ -51,7 +51,7 @@ function makeHeuristics(overrides = {}) {
     ],
     dampening: [],
     shouldEscalateToModel: true,
-    escalationReasons: ["medium_risk_unmatched"],
+    escalationReasons: ["ambiguous_risk_band"],
     suppressedFindingsCount: 0,
     ...overrides,
     blastRadius,
@@ -132,7 +132,7 @@ test("skips adapter when shouldEscalateToModel is false", async () => {
   const result = await runHybridAssessment(
     baseInput({
       heuristics: makeHeuristics({
-        riskScore: 5,
+        riskScore: 2,
         tier: "low",
         signals: [],
         shouldEscalateToModel: false,
@@ -146,6 +146,7 @@ test("skips adapter when shouldEscalateToModel is false", async () => {
   assert.equal(result.escalated, false);
   assert.equal(result.model.status, "not_escalated");
   assert.equal(result.combined.action, "silent");
+  assert.equal(result.effectiveRiskScore, 2);
   assert.equal(result.effectiveSensitivity, "low");
 });
 
@@ -337,35 +338,38 @@ test("never lets routine, unknown, or unavailable model lower explicit rule find
     const ruled = await runHybridAssessment(
       baseInput({
         ruleFindings: [ruleFinding],
-        heuristics: makeHeuristics({ tier: "low", riskScore: 10 }),
+        heuristics: makeHeuristics({ tier: "medium", riskScore: 5 }),
         adapter: spy.adapter,
       }),
     );
     assert.equal(ruled.combined.action, "flag_rules");
-    assert.equal(ruled.effectiveSensitivity, "critical");
+    assert.equal(ruled.effectiveRiskScore, 5);
+    assert.equal(ruled.effectiveSensitivity, "medium");
   }
 
   for (const tier of ["high", "critical"]) {
+    const score = tier === "critical" ? 9 : 7;
     const routineSpy = makeAdapter(() =>
       makeClefResponse({ choice: "routine", probability: 0.98, evidenceIds: ["h1"] }),
     );
     const routineResult = await runHybridAssessment(
       baseInput({
         ruleFindings: [],
-        heuristics: makeHeuristics({ tier, riskScore: tier === "critical" ? 90 : 70 }),
+        heuristics: makeHeuristics({ tier, riskScore: score }),
         adapter: routineSpy.adapter,
       }),
     );
     assert.notEqual(routineResult.combined.action, "silent");
     assert.notEqual(routineResult.combined.action, "cleared");
     assert.ok(routineResult.combined.reasons.includes("heuristic_high_risk"));
+    assert.equal(routineResult.effectiveRiskScore, score);
     assert.equal(routineResult.effectiveSensitivity, tier);
 
     const priorCleared = await runHybridAssessment(
       baseInput({
         ruleFindings: [],
         priorSemanticFlag: true,
-        heuristics: makeHeuristics({ tier, riskScore: tier === "critical" ? 90 : 70 }),
+        heuristics: makeHeuristics({ tier, riskScore: score }),
         adapter: routineSpy.adapter,
       }),
     );
@@ -381,7 +385,7 @@ test("never lets routine, unknown, or unavailable model lower explicit rule find
     const failedResult = await runHybridAssessment(
       baseInput({
         ruleFindings: [],
-        heuristics: makeHeuristics({ tier, riskScore: 80 }),
+        heuristics: makeHeuristics({ tier, riskScore: score }),
         adapter: failSpy.adapter,
       }),
     );
@@ -392,7 +396,7 @@ test("never lets routine, unknown, or unavailable model lower explicit rule find
     const skippedHigh = await runHybridAssessment(
       baseInput({
         ruleFindings: [],
-        heuristics: makeHeuristics({ tier, riskScore: 85, shouldEscalateToModel: false }),
+        heuristics: makeHeuristics({ tier, riskScore: score, shouldEscalateToModel: false }),
       }),
     );
     assert.equal(skippedHigh.combined.action, "flag_semantic");

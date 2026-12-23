@@ -21,19 +21,19 @@ When canary posts a pull request comment, it renders under the brand **canary** 
 
 Each advisory comment can include:
 
-- An **animated colored ASCII canary** served by the Worker as a theme-aware dark/light SVG (`/art/canary/<state>.svg`), with a plain-text fallback (`--plain` in replay or `CANARY_PLAIN_COMMENTS=1` in deployment).
-- A visual **Sensitivity Level** meter (`NONE`, `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`) derived from the highest matched rule severity.
-- A visual **PR Readiness** badge (`READY`, `NEEDS REVIEW`, `DRAFT · PAUSED`, `INCOMPLETE`, `CHECKING`) reflecting the current evaluation state.
+- A **500×122 Status Card** (`/art/card.svg`) displaying a single unified **Risk (`1–10`)** radial gauge + tier badge (`LOW`, `MEDIUM`, `HIGH`, `CRITICAL`) and a **PR Readiness** pill (`READY`, `REVIEW`, `NEEDS REVIEW`, `DRAFT · PAUSED`, `INCOMPLETE`, `CHECKING`), with a plain-text fallback (`--plain` in replay or `CANARY_PLAIN_COMMENTS=1` in deployment).
+- A matched **500×84 animated ASCII canary perch** (`/art/perch.svg`) served as a theme-aware dark/light SVG synchronized to the unified risk tier.
+- Concrete, diff-grounded **Review advice** (`What changed`, `Why it matters`, `What to check`) plus per-file `+add/-del` tables, file summaries, and a collapsible `Other changed files` list.
 
 | Signal | Value | Meaning | Next action |
 | --- | --- | --- | --- |
-| Sensitivity | `NONE` | No configured sensitive rule matched. | Keep quiet; proceed with normal review. |
-| Sensitivity | `LOW` | Minor policy-tracked change. | Skim affected paths during routine review. |
-| Sensitivity | `MEDIUM` | Documentation, copy, UI, or communication surface changed. | Confirm documented claims and comment behavior match reality. |
-| Sensitivity | `HIGH` | CI/workflows, release config, policy, state, or data contract changed. | Owner or area maintainer reviews the linked files before merge. |
-| Sensitivity | `CRITICAL` | Auth, permissions, access control, security, or data-egress boundary changed. | Careful security/owner review before merge. |
-| Readiness | `READY` | Full file inventory checked; no sensitive rules matched. | Continue standard GitHub checks and review. |
-| Readiness | `NEEDS REVIEW` | One or more policy rules matched on this revision. | Answer the listed review questions or confirm scope on the PR. |
+| Risk | `1–2/10` (`LOW`) | Routine docs, tests, or small unflagged change with no rule or heuristic triggers. | Proceed with standard review (`READY`). |
+| Risk | `3/10` (`LOW`) | Small, low-churn edit touching a sensitive path with no dangerous diff heuristics. | Quick skim of the matched path (`REVIEW`). |
+| Risk | `4–6/10` (`MEDIUM`) | Moderate-to-substantial change across sensitive paths, dependency batch, or cross-layer refactor. | Focused maintainer review of listed files and checks (`REVIEW`). |
+| Risk | `7–8/10` (`HIGH`) | High-severity diff-content signal or very large cross-layer sensitive PR. | Thorough maintainer/security review before merge (`NEEDS REVIEW`). |
+| Risk | `9–10/10` (`CRITICAL`) | Critical security or CI privilege-escalation signal (`pull_request_target`, command/SQL injection). | Careful security review before merge (`NEEDS REVIEW`). |
+| Readiness | `READY` | Full file inventory checked; no rules or heuristics flagged. | Continue standard GitHub checks and review. |
+| Readiness | `REVIEW` / `NEEDS REVIEW` | Policy rules, diff heuristics, or semantic escalation flagged items to check. | Verify the listed checks and changed files on the PR. |
 | Readiness | `DRAFT · PAUSED` | Pull request is a draft; file reads are skipped. | Mark ready for review to trigger full evaluation. |
 | Readiness | `INCOMPLETE` | GitHub returned a truncated or partial file inventory. | Inspect remaining changed paths manually before merging. |
 | Readiness | `CHECKING` | Assessment is queued or in progress for the latest revision. | Wait briefly for the sticky comment to update. |
