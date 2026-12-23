@@ -674,7 +674,7 @@ export function renderBannerSvg(options: {
   ].join("");
 }
 
-/** Full-width 620x122 status card with generous spacing, gradient top accent, concentric radii, and radial risk gauge. */
+/** Full-width 500x122 status card sized for crisp readability across desktop, split-pane, and mobile GitHub views. */
 export function renderStatusCardSvg(options: {
   state: ArtState;
   sensitivity: Sensitivity;
@@ -774,9 +774,9 @@ export function renderStatusCardSvg(options: {
   ].join("");
 
   const hasRisk = clampedRisk !== undefined;
-  const segWidth = hasRisk ? 32 : 42;
-  const segGap = 6;
-  const segStart = 24;
+  const segWidth = hasRisk ? 22 : 34;
+  const segGap = hasRisk ? 4 : 6;
+  const segStart = 18;
   const segments: string[] = [];
   for (let i = 0; i < 4; i++) {
     const sx = segStart + i * (segWidth + segGap);
@@ -785,20 +785,19 @@ export function renderStatusCardSvg(options: {
       const anim = sensitivity === "critical"
         ? `<animate attributeName="opacity" values="1;0.48;1" dur="1.2s" begin="${(i * 0.14).toFixed(2)}s" repeatCount="indefinite"/>`
         : "";
-      segments.push(`<rect class="seg-fill${pulseClass}" x="${sx}" y="84" width="${segWidth}" height="14" rx="4">${anim}</rect>`);
+      segments.push(`<rect class="seg-fill${pulseClass}" x="${sx}" y="85" width="${segWidth}" height="14" rx="3.5">${anim}</rect>`);
     } else {
-      segments.push(`<rect class="track" x="${sx}" y="84" width="${segWidth}" height="14" rx="4"/>`);
+      segments.push(`<rect class="track" x="${sx}" y="85" width="${segWidth}" height="14" rx="3.5"/>`);
     }
   }
   const segEnd = segStart + 4 * segWidth + 3 * segGap;
   const noneCheck = sensitivity === "none"
-    ? `<circle class="sens-badge" cx="${segEnd + 16}" cy="91" r="6"/><path class="sens-check" d="M${segEnd + 13} 91l2.1 2.1 3.8-4.1"/>`
+    ? `<circle class="sens-badge" cx="${segEnd + 11}" cy="92" r="5.5"/><path class="sens-check" d="M${segEnd + 8.2} 92l1.9 1.9 3.5-3.7"/>`
     : "";
-  const sensTextX = sensitivity === "none" ? segEnd + 28 : segEnd + 12;
+  const sensTextX = sensitivity === "none" ? segEnd + 22 : segEnd + 8;
 
-  // Radial gauge: omit arc completely when risk=0 so round linecap leaves zero stray dot at 12 o'clock.
   const riskSection = hasRisk ? (() => {
-    const r = 12.5;
+    const r = 12;
     const circ = 2 * Math.PI * r;
     const dash = ((clampedRisk / 100) * circ).toFixed(2);
     const gap = circ.toFixed(2);
@@ -806,31 +805,31 @@ export function renderStatusCardSvg(options: {
       ? `<circle class="risk-arc" cx="0" cy="0" r="${r}" stroke-width="3" stroke-linecap="round" stroke-dasharray="${dash} ${gap}" transform="rotate(-90)"/>`
       : "";
     return [
-      `<line class="divider" x1="266" y1="60" x2="266" y2="104"/>`,
-      `<text x="286" y="70" class="muted" font-family="${MONO_FONT}" font-size="10" font-weight="700" letter-spacing="0.09em">RISK</text>`,
-      `<g transform="translate(300, 91)">`,
+      `<line class="divider" x1="196" y1="60" x2="196" y2="104"/>`,
+      `<text x="210" y="70" class="muted" font-family="${MONO_FONT}" font-size="10.5" font-weight="700" letter-spacing="0.08em">RISK</text>`,
+      `<g transform="translate(224, 92)">`,
       `<circle class="risk-track" cx="0" cy="0" r="${r}" stroke-width="3"/>`,
       arc,
       `</g>`,
-      `<text x="322" y="96" font-family="${MONO_FONT}" font-weight="700"><tspan class="risk-num" font-size="16">${clampedRisk}</tspan><tspan class="muted" font-size="10.5">/100</tspan></text>`,
+      `<text x="243" y="97" font-family="${MONO_FONT}" font-weight="700"><tspan class="risk-num" font-size="15.5">${clampedRisk}</tspan><tspan class="muted" font-size="10">/100</tspan></text>`,
     ].join("");
   })() : "";
 
-  const rightDividerX = hasRisk ? 394 : 334;
-  const pillX = hasRisk ? 414 : 356;
-  const pillWidth = 596 - pillX;
-  const readyFontSizeNum = ready.label.length > 16 ? 10.5 : 11.5;
+  const rightDividerX = hasRisk ? 308 : 274;
+  const pillX = hasRisk ? 322 : 292;
+  const pillWidth = 482 - pillX;
+  const readyFontSizeNum = ready.label.length > 15 ? 10 : 11.5;
   const prefixWidth = 22;
   const approxTextWidth = ready.label.length * readyFontSizeNum * 0.60;
-  const groupX = Math.max(pillX + 12, pillX + (pillWidth - (prefixWidth + approxTextWidth)) / 2).toFixed(1);
+  const groupX = Math.max(pillX + 10, pillX + (pillWidth - (prefixWidth + approxTextWidth)) / 2).toFixed(1);
 
-  const badgeWidth = Math.max(76, Math.round(badge.length * 7.8 + 28));
-  const badgeX = 596 - badgeWidth;
+  const badgeWidth = Math.max(72, Math.round(badge.length * 7.6 + 24));
+  const badgeX = 482 - badgeWidth;
   const ariaLabel = escapeXml(`canary: ${headline} — sensitivity ${sens.label.toLowerCase()}${hasRisk ? `, risk ${clampedRisk} of 100` : ""}, readiness ${ready.label.toLowerCase()}`);
 
   const defs = [
     `<defs>`,
-    `<clipPath id="cardClip"><rect x="1" y="1" width="618" height="120" rx="11.5"/></clipPath>`,
+    `<clipPath id="cardClip"><rect x="1" y="1" width="498" height="120" rx="11.5"/></clipPath>`,
     `<linearGradient id="cardGradDark" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#1D2B33"/><stop offset="100%" stop-color="#152026"/></linearGradient>`,
     `<linearGradient id="cardGradLight" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFFFFF"/><stop offset="100%" stop-color="#F6F8FA"/></linearGradient>`,
     `<linearGradient id="topBarDark" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="${badgeColor}" stop-opacity="0.95"/><stop offset="55%" stop-color="${badgeColor}" stop-opacity="0.45"/><stop offset="100%" stop-color="${badgeColor}" stop-opacity="0.08"/></linearGradient>`,
@@ -839,29 +838,29 @@ export function renderStatusCardSvg(options: {
   ].join("");
 
   return [
-    `<svg xmlns="http://www.w3.org/2000/svg" width="620" height="122" viewBox="0 0 620 122" role="img" aria-label="${ariaLabel}">`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="500" height="122" viewBox="0 0 500 122" role="img" aria-label="${ariaLabel}">`,
     `<title>${ariaLabel}</title>`,
     defs,
     buildThemeStyle(theme, ready.color, extraCss, sens.color),
-    `<rect class="status-card" x="0.5" y="0.5" width="619" height="121" rx="12"/>`,
+    `<rect class="status-card" x="0.5" y="0.5" width="499" height="121" rx="12"/>`,
     `<g clip-path="url(#cardClip)">`,
-    `<rect class="accent-bar" x="0" y="0" width="620" height="3.5"/>`,
+    `<rect class="accent-bar" x="0" y="0" width="500" height="3.5"/>`,
     `</g>`,
-    `<circle class="beacon-ring ping-ring" cx="31" cy="29" r="5"><animate attributeName="r" values="5;11" dur="2.2s" repeatCount="indefinite"/><animate attributeName="opacity" values="0.55;0" dur="2.2s" repeatCount="indefinite"/></circle>`,
-    `<circle class="badge-text ready-dot" cx="31" cy="29" r="4.5"><animate attributeName="opacity" values="1;0.4;1" dur="1.6s" repeatCount="indefinite"/></circle>`,
-    `<text x="46" y="34.5" font-family="${MONO_FONT}" font-size="16" font-weight="700"><tspan class="title">canary</tspan><tspan class="muted"> · </tspan><tspan class="title" font-weight="600" font-size="15.5">${escapeXml(headline)}</tspan></text>`,
+    `<circle class="beacon-ring ping-ring" cx="26" cy="29" r="5"><animate attributeName="r" values="5;11" dur="2.2s" repeatCount="indefinite"/><animate attributeName="opacity" values="0.55;0" dur="2.2s" repeatCount="indefinite"/></circle>`,
+    `<circle class="badge-text ready-dot" cx="26" cy="29" r="4.5"><animate attributeName="opacity" values="1;0.4;1" dur="1.6s" repeatCount="indefinite"/></circle>`,
+    `<text x="40" y="34.5" font-family="${MONO_FONT}" font-size="16" font-weight="700"><tspan class="title">canary</tspan><tspan class="muted"> · </tspan><tspan class="title" font-weight="600" font-size="15">${escapeXml(headline)}</tspan></text>`,
     `<rect class="badge-pill" x="${badgeX}" y="18" width="${badgeWidth}" height="22" rx="11"/>`,
-    `<text x="${(badgeX + badgeWidth / 2).toFixed(1)}" y="32.5" text-anchor="middle" class="badge-text" font-family="${MONO_FONT}" font-size="10.5" font-weight="700" letter-spacing="0.07em">${escapeXml(badge)}</text>`,
-    `<line class="divider" x1="24" y1="50" x2="596" y2="50"/>`,
-    `<text x="24" y="70" class="muted" font-family="${MONO_FONT}" font-size="10" font-weight="700" letter-spacing="0.09em">SENSITIVITY</text>`,
+    `<text x="${(badgeX + badgeWidth / 2).toFixed(1)}" y="32.5" text-anchor="middle" class="badge-text" font-family="${MONO_FONT}" font-size="10.5" font-weight="700" letter-spacing="0.06em">${escapeXml(badge)}</text>`,
+    `<line class="divider" x1="18" y1="50" x2="482" y2="50"/>`,
+    `<text x="18" y="70" class="muted" font-family="${MONO_FONT}" font-size="10.5" font-weight="700" letter-spacing="0.08em">SENSITIVITY</text>`,
     ...segments,
     noneCheck,
-    `<text x="${sensTextX}" y="95.5" class="sens-text" font-family="${MONO_FONT}" font-size="12.5" font-weight="700">${escapeXml(sens.label)}</text>`,
+    `<text x="${sensTextX}" y="96" class="sens-text" font-family="${MONO_FONT}" font-size="${hasRisk ? "11.5" : "13"}" font-weight="700">${escapeXml(sens.label)}</text>`,
     riskSection,
     `<line class="divider" x1="${rightDividerX}" y1="60" x2="${rightDividerX}" y2="104"/>`,
-    `<text x="${pillX}" y="70" class="muted" font-family="${MONO_FONT}" font-size="10" font-weight="700" letter-spacing="0.09em">PR READINESS</text>`,
-    `<rect class="ready-pill" x="${pillX}" y="78" width="${pillWidth}" height="26" rx="13"/>`,
-    `<g class="ready-group" transform="translate(${groupX}, 54.5)">`,
+    `<text x="${pillX}" y="70" class="muted" font-family="${MONO_FONT}" font-size="10.5" font-weight="700" letter-spacing="0.08em">PR READINESS</text>`,
+    `<rect class="ready-pill" x="${pillX}" y="79" width="${pillWidth}" height="26" rx="13"/>`,
+    `<g class="ready-group" transform="translate(${groupX}, 55.5)">`,
     `<circle class="accent ready-dot" cx="3.5" cy="36.5" r="3.5"><animate attributeName="opacity" values="1;0.4;1" dur="1.6s" repeatCount="indefinite"/></circle>`,
     renderReadinessIcon(readiness),
     `<text x="25" y="40.5" class="accent" font-family="${MONO_FONT}" font-size="${readyFontSizeNum}" font-weight="700" letter-spacing="0.03em">${escapeXml(ready.label)}</text>`,
@@ -872,15 +871,15 @@ export function renderStatusCardSvg(options: {
 
 function perchMood(state: ArtState): { label: string; detail: string } {
   switch (state) {
-    case "flagged": return { label: "watchful", detail: "check highlighted signals before merging" };
-    case "cleared": return { label: "singing", detail: "no sensitive rules or diff alerts active" };
-    case "draft": return { label: "perched", detail: "checks paused until ready for review" };
-    case "incomplete": return { label: "peering", detail: "file list truncated — manual check needed" };
-    case "pending": return { label: "scanning", detail: "evaluating changed files and diff context" };
+    case "flagged": return { label: "watchful", detail: "verify flagged signals before merge" };
+    case "cleared": return { label: "singing", detail: "no rules or diff alerts active" };
+    case "draft": return { label: "perched", detail: "paused until ready for review" };
+    case "incomplete": return { label: "peering", detail: "partial file list — check manually" };
+    case "pending": return { label: "scanning", detail: "checking files and diff context" };
   }
 }
 
-/** Panoramic 620x84 animated ASCII canary perch strip matched to the status card width (zero duplicated headers). */
+/** Panoramic 500x84 animated ASCII canary perch strip matched to the status card width across all GitHub viewports. */
 export function renderPerchSvg(options: {
   state: ArtState;
   sensitivity?: Sensitivity;
@@ -915,7 +914,6 @@ export function renderPerchSvg(options: {
     `.p-muted{fill:${DARK_PALETTE.muted}}`,
     `.ascii{font-weight:600}`,
   ].join("");
-  // Deeper warm ochre/amber bird colors on light backgrounds for crisp WCAG readability.
   const lightPerchCss = [
     `.perch-card{fill:url(#perchBgLight);stroke:${outlineLight};stroke-width:1}`,
     `.glow{fill:url(#birdGlowLight)}`,
@@ -953,47 +951,47 @@ export function renderPerchSvg(options: {
     `@keyframes cf1{0%,33.3%{opacity:0}33.4%,66.6%{opacity:1}66.7%,100%{opacity:0}}`,
     `@keyframes cf2{0%,66.6%{opacity:0}66.7%,100%{opacity:1}}`,
     `@keyframes leafSway{0%,100%{transform:rotate(-5deg)}50%{transform:rotate(6deg)}}`,
-    `.leaf-sway{transform-origin:214px 66px;animation:leafSway 4.2s ease-in-out infinite}`,
-    `.leaf-sway-l{transform-origin:42px 66px;animation:leafSway 4.8s ease-in-out infinite reverse}`,
+    `.leaf-sway{transform-origin:174px 66px;animation:leafSway 4.2s ease-in-out infinite}`,
+    `.leaf-sway-l{transform-origin:34px 66px;animation:leafSway 4.8s ease-in-out infinite reverse}`,
     `@media (prefers-reduced-motion: reduce){.frame{animation:none}.f0{opacity:1}.leaf-sway,.leaf-sway-l{animation:none}}`,
   ].join("");
 
   let ambient = "";
   if (state === "flagged") {
     ambient = [
-      `<g clip-path="url(#skyClip)"><circle class="p-accent-stroke" cx="128" cy="36" r="16" stroke-width="1.2" opacity="0"><animate attributeName="r" values="18;36" dur="2.4s" repeatCount="indefinite"/><animate attributeName="opacity" values="0.38;0" dur="2.4s" repeatCount="indefinite"/></circle></g>`,
-      `<text x="176" y="30" class="p-accent" font-family="${MONO_FONT}" font-size="13" font-weight="700">!<animate attributeName="opacity" values="1;0.25;1" dur="1.3s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;0 -4;0 0" dur="1.3s" repeatCount="indefinite"/></text>`,
-      `<text x="64" y="36" class="p-accent" font-family="${MONO_FONT}" font-size="11" font-weight="700">•<animate attributeName="opacity" values="0.25;1;0.25" dur="1.7s" repeatCount="indefinite"/></text>`,
+      `<g clip-path="url(#skyClip)"><circle class="p-accent-stroke" cx="102" cy="36" r="16" stroke-width="1.2" opacity="0"><animate attributeName="r" values="18;36" dur="2.4s" repeatCount="indefinite"/><animate attributeName="opacity" values="0.38;0" dur="2.4s" repeatCount="indefinite"/></circle></g>`,
+      `<text x="148" y="30" class="p-accent" font-family="${MONO_FONT}" font-size="13" font-weight="700">!<animate attributeName="opacity" values="1;0.25;1" dur="1.3s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;0 -4;0 0" dur="1.3s" repeatCount="indefinite"/></text>`,
+      `<text x="48" y="36" class="p-accent" font-family="${MONO_FONT}" font-size="11" font-weight="700">•<animate attributeName="opacity" values="0.25;1;0.25" dur="1.7s" repeatCount="indefinite"/></text>`,
     ].join("");
   } else if (state === "cleared") {
     ambient = [
-      `<text x="172" y="38" class="p-accent" font-family="${MONO_FONT}" font-size="13" font-weight="700">♪<animate attributeName="opacity" values="0;1;0" dur="2.6s" begin="0s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;4 -16" dur="2.6s" begin="0s" repeatCount="indefinite"/></text>`,
-      `<text x="188" y="44" class="p-accent" font-family="${MONO_FONT}" font-size="11" font-weight="700">♫<animate attributeName="opacity" values="0;1;0" dur="2.8s" begin="1.1s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;6 -18" dur="2.8s" begin="1.1s" repeatCount="indefinite"/></text>`,
-      `<text x="62" y="34" class="p-accent" font-family="${MONO_FONT}" font-size="11" font-weight="700">✦<animate attributeName="opacity" values="0.2;1;0.2" dur="2.2s" repeatCount="indefinite"/></text>`,
+      `<text x="144" y="38" class="p-accent" font-family="${MONO_FONT}" font-size="13" font-weight="700">♪<animate attributeName="opacity" values="0;1;0" dur="2.6s" begin="0s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;4 -16" dur="2.6s" begin="0s" repeatCount="indefinite"/></text>`,
+      `<text x="160" y="44" class="p-accent" font-family="${MONO_FONT}" font-size="11" font-weight="700">♫<animate attributeName="opacity" values="0;1;0" dur="2.8s" begin="1.1s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;6 -18" dur="2.8s" begin="1.1s" repeatCount="indefinite"/></text>`,
+      `<text x="46" y="34" class="p-accent" font-family="${MONO_FONT}" font-size="11" font-weight="700">✦<animate attributeName="opacity" values="0.2;1;0.2" dur="2.2s" repeatCount="indefinite"/></text>`,
     ].join("");
   } else if (state === "draft") {
     ambient = [
-      `<text x="168" y="40" class="p-accent" font-family="${MONO_FONT}" font-size="10.5" font-weight="700">z<animate attributeName="opacity" values="0;0.9;0" dur="3.4s" begin="0s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;4 -14" dur="3.4s" begin="0s" repeatCount="indefinite"/></text>`,
-      `<text x="180" y="34" class="p-accent" font-family="${MONO_FONT}" font-size="13" font-weight="700">Z<animate attributeName="opacity" values="0;0.85;0" dur="3.4s" begin="1.1s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;5 -16" dur="3.4s" begin="1.1s" repeatCount="indefinite"/></text>`,
-      `<text x="196" y="29" class="p-accent" font-family="${MONO_FONT}" font-size="9.5" font-weight="700">z<animate attributeName="opacity" values="0;0.75;0" dur="3.4s" begin="2.2s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;3 -12" dur="3.4s" begin="2.2s" repeatCount="indefinite"/></text>`,
+      `<text x="140" y="40" class="p-accent" font-family="${MONO_FONT}" font-size="10.5" font-weight="700">z<animate attributeName="opacity" values="0;0.9;0" dur="3.4s" begin="0s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;4 -14" dur="3.4s" begin="0s" repeatCount="indefinite"/></text>`,
+      `<text x="152" y="34" class="p-accent" font-family="${MONO_FONT}" font-size="13" font-weight="700">Z<animate attributeName="opacity" values="0;0.85;0" dur="3.4s" begin="1.1s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;5 -16" dur="3.4s" begin="1.1s" repeatCount="indefinite"/></text>`,
+      `<text x="168" y="29" class="p-accent" font-family="${MONO_FONT}" font-size="9.5" font-weight="700">z<animate attributeName="opacity" values="0;0.75;0" dur="3.4s" begin="2.2s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;3 -12" dur="3.4s" begin="2.2s" repeatCount="indefinite"/></text>`,
     ].join("");
   } else if (state === "incomplete") {
     ambient = [
-      `<text x="172" y="34" class="p-accent" font-family="${MONO_FONT}" font-size="13" font-weight="700">?<animate attributeName="opacity" values="1;0.25;1" dur="1.8s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;0 -4;0 0" dur="1.8s" repeatCount="indefinite"/></text>`,
-      `<text x="66" y="38" class="p-accent" font-family="${MONO_FONT}" font-size="11" font-weight="700">?<animate attributeName="opacity" values="0.25;0.9;0.25" dur="2.1s" begin="0.7s" repeatCount="indefinite"/></text>`,
+      `<text x="144" y="34" class="p-accent" font-family="${MONO_FONT}" font-size="13" font-weight="700">?<animate attributeName="opacity" values="1;0.25;1" dur="1.8s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;0 -4;0 0" dur="1.8s" repeatCount="indefinite"/></text>`,
+      `<text x="50" y="38" class="p-accent" font-family="${MONO_FONT}" font-size="11" font-weight="700">?<animate attributeName="opacity" values="0.25;0.9;0.25" dur="2.1s" begin="0.7s" repeatCount="indefinite"/></text>`,
     ].join("");
   } else {
     ambient = [
-      `<g clip-path="url(#skyClip)"><circle class="p-accent-stroke" cx="128" cy="36" r="16" stroke-width="1.2" opacity="0"><animate attributeName="r" values="18;36" dur="1.9s" begin="0s" repeatCount="indefinite"/><animate attributeName="opacity" values="0.42;0" dur="1.9s" begin="0s" repeatCount="indefinite"/></circle>`,
-      `<circle class="p-accent-stroke" cx="128" cy="36" r="16" stroke-width="1.2" opacity="0"><animate attributeName="r" values="18;36" dur="1.9s" begin="0.95s" repeatCount="indefinite"/><animate attributeName="opacity" values="0.42;0" dur="1.9s" begin="0.95s" repeatCount="indefinite"/></circle></g>`,
+      `<g clip-path="url(#skyClip)"><circle class="p-accent-stroke" cx="102" cy="36" r="16" stroke-width="1.2" opacity="0"><animate attributeName="r" values="18;36" dur="1.9s" begin="0s" repeatCount="indefinite"/><animate attributeName="opacity" values="0.42;0" dur="1.9s" begin="0s" repeatCount="indefinite"/></circle>`,
+      `<circle class="p-accent-stroke" cx="102" cy="36" r="16" stroke-width="1.2" opacity="0"><animate attributeName="r" values="18;36" dur="1.9s" begin="0.95s" repeatCount="indefinite"/><animate attributeName="opacity" values="0.42;0" dur="1.9s" begin="0.95s" repeatCount="indefinite"/></circle></g>`,
     ].join("");
   }
 
-  const scanlines = [22, 42, 62].map(y => `<line class="grid-line" x1="14" y1="${y}" x2="242" y2="${y}"/>`).join("");
+  const scanlines = [22, 42, 62].map(y => `<line class="grid-line" x1="12" y1="${y}" x2="192" y2="${y}"/>`).join("");
 
   const defs = [
     `<defs>`,
-    `<clipPath id="skyClip"><rect x="0" y="0" width="246" height="63"/></clipPath>`,
+    `<clipPath id="skyClip"><rect x="0" y="0" width="198" height="63"/></clipPath>`,
     `<linearGradient id="perchBgDark" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#111A20"/><stop offset="45%" stop-color="#17232A"/><stop offset="100%" stop-color="#141E24"/></linearGradient>`,
     `<linearGradient id="perchBgLight" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#F6F8FA"/><stop offset="45%" stop-color="#FFFFFF"/><stop offset="100%" stop-color="#F6F8FA"/></linearGradient>`,
     `<radialGradient id="birdGlowDark" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="${accent}" stop-opacity="0.20"/><stop offset="65%" stop-color="#FFDD32" stop-opacity="0.06"/><stop offset="100%" stop-color="${accent}" stop-opacity="0"/></radialGradient>`,
@@ -1004,36 +1002,34 @@ export function renderPerchSvg(options: {
   const ariaLabel = escapeXml(`canary perch animation: ${mood.label} — ${mood.detail}`);
 
   return [
-    `<svg xmlns="http://www.w3.org/2000/svg" width="620" height="84" viewBox="0 0 620 84" role="img" aria-label="${ariaLabel}">`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="500" height="84" viewBox="0 0 500 84" role="img" aria-label="${ariaLabel}">`,
     `<title>${ariaLabel}</title>`,
     defs,
     buildThemeStyle(theme, accent, extraCss),
-    `<rect class="perch-card" x="0.5" y="0.5" width="619" height="83" rx="10"/>`,
+    `<rect class="perch-card" x="0.5" y="0.5" width="499" height="83" rx="10"/>`,
     scanlines,
-    `<ellipse class="glow" cx="128" cy="40" rx="82" ry="30"/>`,
+    `<ellipse class="glow" cx="102" cy="40" rx="70" ry="30"/>`,
     ambient,
-    // Branch sits cleanly beneath feet (peak y=64; feet rest at y=57..60)
-    `<path class="p-branch" d="M30 66 Q128 62 226 66"/>`,
-    `<path class="p-twig" d="M72 64 L62 72 M170 64 L180 72"/>`,
+    `<path class="p-branch" d="M22 66 Q104 62 184 66"/>`,
+    `<path class="p-twig" d="M58 64 L48 72 M142 64 L152 72"/>`,
     `<g class="leaf-sway-l">`,
-    `<path class="p-leaf" d="M42 66 Q30 56 24 63 Q32 70 42 66 Z"/>`,
-    `<path class="p-leaf-alt" d="M42 66 Q35 76 26 73 Q32 67 42 66 Z"/>`,
+    `<path class="p-leaf" d="M34 66 Q22 56 16 63 Q24 70 34 66 Z"/>`,
+    `<path class="p-leaf-alt" d="M34 66 Q27 76 18 73 Q24 67 34 66 Z"/>`,
     `</g>`,
     `<g class="leaf-sway">`,
-    `<path class="p-leaf" d="M214 66 Q226 56 232 63 Q224 70 214 66 Z"/>`,
-    `<path class="p-leaf-alt" d="M214 66 Q221 76 230 73 Q224 67 214 66 Z"/>`,
+    `<path class="p-leaf" d="M174 66 Q186 56 192 63 Q184 70 174 66 Z"/>`,
+    `<path class="p-leaf-alt" d="M174 66 Q181 76 190 73 Q184 67 174 66 Z"/>`,
     `</g>`,
-    // Feet baseline sits cleanly on top of the curved branch (y=92 - 33 = 59 above branch y=62..64)
-    `<g transform="translate(38, -33)">`,
+    `<g transform="translate(12, -33)">`,
     `<g>`,
     `<animateTransform attributeName="transform" type="translate" values="${timing.values}" dur="${timing.dur}" repeatCount="indefinite"/>`,
     renderCanaryFrames(state),
     `</g>`,
     `</g>`,
-    `<line class="divider" x1="254" y1="18" x2="254" y2="66"/>`,
-    `<circle class="p-accent" cx="276" cy="34" r="3.5"><animate attributeName="opacity" values="1;0.35;1" dur="1.8s" repeatCount="indefinite"/></circle>`,
-    `<text x="288" y="38.5" font-family="${MONO_FONT}" font-size="13.5" font-weight="700"><tspan class="p-title">canary</tspan><tspan class="p-muted"> · </tspan><tspan class="p-accent">${escapeXml(mood.label)}</tspan></text>`,
-    `<text x="276" y="58" class="p-muted" font-family="${MONO_FONT}" font-size="12">${escapeXml(mood.detail)}</text>`,
+    `<line class="divider" x1="202" y1="18" x2="202" y2="66"/>`,
+    `<circle class="p-accent" cx="222" cy="34" r="3.5"><animate attributeName="opacity" values="1;0.35;1" dur="1.8s" repeatCount="indefinite"/></circle>`,
+    `<text x="234" y="38.5" font-family="${MONO_FONT}" font-size="13.5" font-weight="700"><tspan class="p-title">canary</tspan><tspan class="p-muted"> · </tspan><tspan class="p-accent">${escapeXml(mood.label)}</tspan></text>`,
+    `<text x="222" y="58" class="p-muted" font-family="${MONO_FONT}" font-size="11.5">${escapeXml(mood.detail)}</text>`,
     `</svg>`,
   ].join("");
 }

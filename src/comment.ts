@@ -261,11 +261,11 @@ export function renderComment(input: {
     const birdUrl = baseUrl + "/art/perch.svg?state=" + encodeURIComponent(artState) + "&sensitivity=" + encodeURIComponent(sensitivity);
     const birdAlt = "canary perch animation: " + artState;
     lines.push(
-      "<img src=\"" + cardUrl + "\" alt=\"" + cardAlt + "\" width=\"620\" />",
+      "<img src=\"" + cardUrl + "\" alt=\"" + cardAlt + "\" width=\"500\" />",
       "",
       summary,
       "",
-      "<img src=\"" + birdUrl + "\" alt=\"" + birdAlt + "\" width=\"620\" />",
+      "<img src=\"" + birdUrl + "\" alt=\"" + birdAlt + "\" width=\"500\" />",
     );
   }
 

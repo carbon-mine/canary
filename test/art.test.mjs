@@ -243,7 +243,7 @@ test("renderBannerSvg renders unified 640x112 animated hero banner across all st
   assert.match(firstQuiet, /CHECKED/);
 });
 
-test("renderStatusCardSvg renders full-width 620x122 card with radial risk gauge and no bird stage", () => {
+test("renderStatusCardSvg renders full-width 500x122 card with radial risk gauge and no bird stage", () => {
   const svg = renderStatusCardSvg({
     state: "flagged",
     sensitivity: "high",
@@ -251,7 +251,7 @@ test("renderStatusCardSvg renders full-width 620x122 card with radial risk gauge
     findingsCount: 2,
     riskScore: 100,
   });
-  assert.ok(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg" width="620" height="122" viewBox="0 0 620 122"'));
+  assert.ok(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg" width="500" height="122" viewBox="0 0 500 122"'));
   assert.ok(svg.endsWith("</svg>"));
   assert.doesNotMatch(svg, /class="stage"|<script|<foreignObject|owner review/i);
   assert.match(svg, /stroke-dasharray=/);
@@ -267,10 +267,10 @@ test("renderStatusCardSvg renders full-width 620x122 card with radial risk gauge
   assertValidTagStructure(zero);
 });
 
-test("renderPerchSvg renders panoramic 620x84 animated perch strip across all states", () => {
+test("renderPerchSvg renders panoramic 500x84 animated perch strip across all states", () => {
   for (const state of ART_STATES) {
     const svg = renderPerchSvg({ state, sensitivity: state === "flagged" ? "critical" : "none" });
-    assert.ok(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg" width="620" height="84" viewBox="0 0 620 84"'));
+    assert.ok(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg" width="500" height="84" viewBox="0 0 500 84"'));
     assert.ok(svg.endsWith("</svg>"));
     assert.doesNotMatch(svg, /<script|<foreignObject|owner review/i);
     assert.match(svg, /p-branch/);
