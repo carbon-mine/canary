@@ -35,3 +35,27 @@ jobs:
         run: WRANGLER_SEND_METRICS=false npm exec -- wrangler deploy --dry-run --env staging
       - name: Check whitespace in the latest change
         run: git diff-tree --root --check -r -m HEAD
+      - name: Summarize self-policy fixture replays
+        shell: bash
+        run: |
+          set -euo pipefail
+          flagged_json="$(node dist/replay.js test/fixtures/flagged.json --format json)"
+          quiet_json="$(node dist/replay.js test/fixtures/quiet.json --format json)"
+          {
+            echo "### canary self-policy replay"
+            echo ""
+            node -e '
+              const flagged = JSON.parse(process.argv[1]);
+              const quiet = JSON.parse(process.argv[2]);
+              const row = (name, findings) => {
+                const rules = findings.length
+                  ? findings.map(f => "`" + f.id + "` (" + f.sensitivity + ")").join(", ")
+                  : "none (quiet)";
+                return "| `" + name + "` | " + findings.length + " | " + rules + " |";
+              };
+              console.log("| Fixture | Findings | Rules |");
+              console.log("| --- | --- | --- |");
+              console.log(row("test/fixtures/flagged.json", flagged));
+              console.log(row("test/fixtures/quiet.json", quiet));
+            ' "$flagged_json" "$quiet_json"
+          } >> "$GITHUB_STEP_SUMMARY"
