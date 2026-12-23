@@ -30,6 +30,7 @@ test("CAN-32: assessPull paginates up to 30 pages and marks 3,001-file PR incomp
     assert.equal(request.method, "GET");
     const u = new URL(url);
     if (u.pathname.endsWith("/pulls/42")) return Response.json(pr);
+    if (u.pathname.endsWith("/collaborators")) return Response.json([]);
     if (u.pathname.endsWith("/pulls/42/files")) {
       const page = Number(u.searchParams.get("page"));
       pages.push(page);
@@ -71,6 +72,7 @@ test("CAN-32: assessPull completes multi-page listing when last page has no rel=
     assert.equal(request.method, "GET");
     const u = new URL(url);
     if (u.pathname.endsWith("/pulls/42")) return Response.json(pr);
+    if (u.pathname.endsWith("/collaborators")) return Response.json([]);
     if (u.pathname.endsWith("/pulls/42/files")) {
       const page = Number(u.searchParams.get("page"));
       pages.push(page);
@@ -116,6 +118,7 @@ test("CAN-32: binary file entry without patch still triggers its matching path r
     assert.equal(request.method, "GET");
     const u = new URL(url);
     if (u.pathname.endsWith("/pulls/42")) return Response.json(pr);
+    if (u.pathname.endsWith("/collaborators")) return Response.json([]);
     if (u.pathname.endsWith("/pulls/42/files")) {
       // Intentionally omit `patch` to simulate a binary GitHub file entry.
       return Response.json([{ filename: "assets/icon.png", status: "added" }]);
@@ -156,6 +159,7 @@ for (const [label, mutatedBase] of [
         pullReads++;
         return Response.json(pullReads === 1 ? initial : changed);
       }
+      if (u.pathname.endsWith("/collaborators")) return Response.json([]);
       if (u.pathname.endsWith("/pulls/42/files")) {
         return Response.json([{ filename: ".github/workflows/ci.yml", status: "modified" }]);
       }
@@ -188,6 +192,7 @@ test("CAN-28: shadow mode issues only GET requests and access gates reject inval
     methods.push(request.method);
     const u = new URL(url);
     if (u.pathname.endsWith("/pulls/42")) return Response.json(pr);
+    if (u.pathname.endsWith("/collaborators")) return Response.json([]);
     if (u.pathname.endsWith("/pulls/42/files")) {
       return Response.json([{ filename: ".github/workflows/ci.yml", status: "modified" }]);
     }

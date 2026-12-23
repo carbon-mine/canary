@@ -1,4 +1,5 @@
 import { selfPolicy, type Rule } from "./policy.js";
+import { isValidLogin, normalizeMaintainers } from "./maintainers.js";
 
 export type RepositoryScope = {
   repositoryId: number;
@@ -8,6 +9,8 @@ export type RepositoryScope = {
   policyRevision: string;
   rules: readonly Rule[];
   commentPr?: number;
+  maintainers?: readonly string[];
+  tagMaintainers?: boolean;
 };
 
 type Config = {
@@ -104,10 +107,26 @@ export function parseRepositoryPolicies(raw: string, reservedRepoId?: number): R
       throw new Error(field + ".policyRevision");
     }
     if (mode !== undefined && mode !== "disabled" && mode !== "shadow") throw new Error(field + ".mode");
+    const { maintainers: rawMaintainers, tagMaintainers } = entry;
+    if (rawMaintainers !== undefined && (!Array.isArray(rawMaintainers) || rawMaintainers.length > 32 ||
+        !rawMaintainers.every(isValidLogin))) {
+      throw new Error(field + ".maintainers");
+    }
+    if (tagMaintainers !== undefined && typeof tagMaintainers !== "boolean") {
+      throw new Error(field + ".tagMaintainers");
+    }
     const rules = rulesAt(entry.rules, field + ".rules");
     if (mode === "shadow") {
-      active.push({ repositoryId, installationId, fullName, policyRevision, rules,
-        stateKey: installationId + ":" + repositoryId });
+      active.push({
+        repositoryId,
+        installationId,
+        fullName,
+        policyRevision,
+        rules,
+        stateKey: installationId + ":" + repositoryId,
+        ...(rawMaintainers !== undefined ? { maintainers: normalizeMaintainers(rawMaintainers as string[]) } : {}),
+        ...(tagMaintainers !== undefined ? { tagMaintainers } : {}),
+      });
     }
   }
   return active;

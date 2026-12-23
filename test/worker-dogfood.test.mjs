@@ -43,12 +43,13 @@ const testWorker = new Miniflare(convertV4MiniflareOptions({ workers: [{ name: '
       assert.equal(req.headers.get('authorization')?.split('.').length,3);
       const body = await req.json();
       if (body.repository_ids[0] === 19) {
-        assert.deepEqual(body, {repository_ids:[19],permissions:{pull_requests:"read"}});
+        assert.deepEqual(body, {repository_ids:[19],permissions:{pull_requests:"read",metadata:"read"}});
         return Response.json({ token: "test-shadow-token" });
       }
-      assert.deepEqual(body, {repository_ids:[7],permissions:{pull_requests:"write"}});
+      assert.deepEqual(body, {repository_ids:[7],permissions:{pull_requests:"write",metadata:"read"}});
       return Response.json({token:'test-installation-token'});
     }
+    if (pathname.endsWith('/collaborators') && req.method === 'GET') return Response.json([]);
     if (pathname.startsWith("/repos/carbon-mine/example-panel/")) {
       assert.equal(req.headers.get("authorization"), "Bearer test-shadow-token");
       assert.equal(req.method, "GET");

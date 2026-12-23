@@ -1,4 +1,5 @@
 import { deriveReadiness, highestSensitivity, type Finding, type Readiness, type Sensitivity } from "./policy.js";
+import { isValidLogin, normalizeMaintainers } from "./maintainers.js";
 
 export const marker = "<!-- carbon-mine-canary:review:v1 -->";
 export const DEFAULT_ART_BASE_URL = "https://carbon-mine-canary.naphadeatharv.workers.dev";
@@ -112,6 +113,9 @@ export function renderComment(input: {
   filesExpected?: number;
   artBaseUrl?: string;
   plain?: boolean;
+  maintainers?: readonly string[];
+  authorTrusted?: boolean;
+  authorLogin?: string;
 }, existing: boolean): string | undefined {
   const panel = input.repository === "carbon-mine/carbonpanel";
   if (panel && !existing && !input.complete) return;
@@ -177,6 +181,18 @@ export function renderComment(input: {
   }
 
   if (!input.draft && sortedFindings.length > 0) {
+    const safeMaintainers = normalizeMaintainers(input.maintainers ?? []);
+    if (safeMaintainers.length > 0 || input.authorTrusted) {
+      const bits: string[] = [];
+      if (input.authorTrusted) {
+        const author = isValidLogin(input.authorLogin) ? "`" + input.authorLogin + "`" : "Author";
+        bits.push("Trusted maintainer PR (" + author + ")");
+      }
+      if (safeMaintainers.length > 0) {
+        bits.push("Maintainers: " + safeMaintainers.map(login => "@" + login).join(", "));
+      }
+      lines.push("", bits.join(" · "));
+    }
     lines.push("", "#### What to check");
     for (const finding of sortedFindings) {
       const level = finding.sensitivity ?? "medium";
