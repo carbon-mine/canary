@@ -1,10 +1,10 @@
 [
   {
     "id": "release",
-    "question": "Does this change which code or dependencies run in CI or production?",
+    "question": "CI, deployment & dependencies changed",
     "paths": [".github/workflows/ci.yml"],
     "category": "ci-release",
     "sensitivity": "high",
-    "action": "Confirm release gates, pinned dependencies, and deployment bindings remain intact."
+    "action": "Verify required checks, pinned dependencies, and Worker bindings stay intact."
   }
 ]

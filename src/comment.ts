@@ -27,6 +27,34 @@ const READINESS_TITLE: Record<Readiness, string> = {
   pending: "Checking",
 };
 
+/** Maps legacy rhetorical policy prompts to clear, declarative bot-native wording. */
+const CLEAR_COPY: Readonly<Record<string, { title: string; action: string }>> = {
+  "Does this change who can review, merge, build or publish a release?": {
+    title: "CI & release workflows changed",
+    action: "Verify required checks, token permissions, and how releases are built or published remain safe.",
+  },
+  "Does this change who can sign in or perform an operation?": {
+    title: "Authentication & access control changed",
+    action: "Verify sign-in flows, role/permission checks, and authorization boundaries stay enforced.",
+  },
+  "Does this change how existing installs are upgraded or how persistent data is handled?": {
+    title: "Database & upgrade behavior changed",
+    action: "Verify existing installs upgrade cleanly, persistent data is preserved, and rollback stays safe.",
+  },
+  "Does the change alter a public API contract?": {
+    title: "Public API contract changed",
+    action: "Verify request/response compatibility and whether clients or docs need updating.",
+  },
+};
+
+function describeFinding(finding: Finding): { title: string; action?: string } {
+  const mapped = CLEAR_COPY[finding.question];
+  if (mapped) {
+    return { title: mapped.title, action: finding.action ?? mapped.action };
+  }
+  return { title: finding.question, ...(finding.action ? { action: finding.action } : {}) };
+}
+
 function encodePath(path: string) {
   return path.split("/").map(part => encodeURIComponent(part).replace(/[!'()*]/g, char =>
     "%" + char.charCodeAt(0).toString(16))).join("/");
@@ -104,16 +132,16 @@ export function renderComment(input: {
 
   const title = READINESS_TITLE[readiness];
   const summary = input.draft
-    ? "This PR is a draft, so canary paused review. Mark it ready for review when you want a fresh check."
+    ? "Paused while this PR is a draft. Mark it ready for review to re-check."
     : sortedFindings.length > 0
-      ? "Sensitive areas changed. Have a maintainer review the flagged files below and confirm each change is intentional before merging."
+      ? "Touches sensitive files — please verify the flagged areas below before merging."
       : input.complete
-        ? "All clear — no sensitive areas remain in this revision. You can proceed with normal review and CI checks."
-        : "GitHub did not return the full changed-file list" +
+        ? "All clear — no sensitive files remain in this revision."
+        : "Could not read the full changed-file list" +
           (input.filesRead !== undefined && input.filesExpected !== undefined
             ? " (" + input.filesRead + " of " + input.filesExpected + " files)"
             : "") +
-          ". Please review the remaining changed files manually.";
+          ". Check the remaining changed files manually.";
 
   const lines: string[] = [
     marker,
@@ -149,12 +177,13 @@ export function renderComment(input: {
   }
 
   if (!input.draft && sortedFindings.length > 0) {
-    lines.push("", "#### What needs attention");
+    lines.push("", "#### What to check");
     for (const finding of sortedFindings) {
       const level = finding.sensitivity ?? "medium";
-      lines.push("", "- **[" + SENSITIVITY_LABEL[level] + "]** " + finding.question);
-      if (finding.action) {
-        lines.push("  - *What to do:* " + finding.action);
+      const copy = describeFinding(finding);
+      lines.push("", "- **[" + SENSITIVITY_LABEL[level] + "] " + copy.title + "**");
+      if (copy.action) {
+        lines.push("  - *Check:* " + copy.action);
       }
       for (const path of finding.paths.slice(0, 8)) {
         const previous = finding.previousPaths?.includes(path);

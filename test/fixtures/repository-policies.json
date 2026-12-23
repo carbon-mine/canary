@@ -10,7 +10,8 @@
       "rules": [
         {
           "id": "public-claims",
-          "question": "Does this change what we promise contributors?",
+          "question": "Setup or contributor guidance changed",
+          "action": "Verify documented behavior matches what the project actually guarantees.",
           "paths": ["docs/**/setup.md"]
         }
       ]
