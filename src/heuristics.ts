@@ -1,6 +1,6 @@
 import type { Change, Finding, Sensitivity } from "./policy.js";
 
-export const HEURISTICS_VERSION = "2";
+export const HEURISTICS_VERSION = "3";
 
 const MAX_LINE_LENGTH = 500;
 const MAX_LINE_NUMBERS = 20;
@@ -156,8 +156,21 @@ const LOCKFILE_NAMES = new Set([
   "cargo.lock",
   "pnpm-lock.yaml",
   "yarn.lock",
+  "bun.lock",
+  "bun.lockb",
   "go.sum",
 ]);
+
+function isDependencyManifest(filePath: string): boolean {
+  const name = baseName(normalizePath(filePath)).toLowerCase();
+  return (
+    name === "package.json" ||
+    name === "cargo.toml" ||
+    name === "go.mod" ||
+    name === "pyproject.toml" ||
+    (name.startsWith("requirements") && name.endsWith(".txt"))
+  );
+}
 
 const SAFE_EXEC_RECEIVERS = new Set([
   "re",
@@ -433,7 +446,8 @@ function isDocFile(filePath: string): boolean {
 }
 
 function isLockfile(filePath: string): boolean {
-  return LOCKFILE_NAMES.has(baseName(normalizePath(filePath)).toLowerCase());
+  const name = baseName(normalizePath(filePath)).toLowerCase();
+  return LOCKFILE_NAMES.has(name) || name.endsWith(".lock");
 }
 
 function isGeneratedFile(filePath: string): boolean {
@@ -865,7 +879,9 @@ export function analyzeDiff(
 
     if (docFile) docsCount += 1;
     if (testFile) testsChanged += 1;
-    if (!docFile && !testFile && !workflowFile && !excludedFromChurn) prodCodeCount += 1;
+    if (!docFile && !testFile && !workflowFile && !excludedFromChurn && !isDependencyManifest(normalized)) {
+      prodCodeCount += 1;
+    }
     if (change.status === "renamed" || change.previousPath !== undefined) renamedCount += 1;
     if (change.status === "removed") {
       deletedCount += 1;

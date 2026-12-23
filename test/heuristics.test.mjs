@@ -57,7 +57,7 @@ function assertNoSignalLeaks(analysis, forbiddenSubstrings) {
 }
 
 test("exports HEURISTICS_VERSION and highestTier helper", () => {
-  assert.equal(HEURISTICS_VERSION, "2");
+  assert.equal(HEURISTICS_VERSION, "3");
   assert.equal(highestTier("none", "low"), "low");
   assert.equal(highestTier("high", "medium"), "high");
   assert.equal(highestTier("critical", "high"), "critical");
@@ -702,4 +702,16 @@ test("live audit regressions: test-file ../.. ignored, CI-only testDelta is n/a,
   assert.ok(docSignal);
   assert.match(docSignal.action, /maintainer/);
   assert.doesNotMatch(docSignal.action, /\bowner\b/i);
+
+  // Pass-2 regression: Dependabot PRs touching workflows, lockfiles, and manifests must report n/a testDelta and zero bun.lock churn.
+  const dependabot = analyzeDiff([
+    { path: ".github/workflows/ci.yml", status: "modified", additions: 2, deletions: 2 },
+    { path: "web/carbon-panel/bun.lock", status: "modified", additions: 80, deletions: 82 },
+    { path: "web/carbon-panel/package.json", status: "modified", additions: 2, deletions: 2 },
+    { path: "go.mod", status: "modified", additions: 29, deletions: 29 },
+    { path: "go.sum", status: "modified", additions: 74, deletions: 75 },
+  ]);
+  assert.equal(dependabot.blastRadius.testDelta, "n/a");
+  assert.equal(dependabot.blastRadius.codeAdditions, 33);
+  assert.equal(dependabot.blastRadius.codeDeletions, 33);
 });

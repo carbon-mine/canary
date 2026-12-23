@@ -142,6 +142,28 @@ function formatHunkIds(ids: readonly string[] | undefined): string {
   return ids.length > 4 ? shown + " +" + (ids.length - 4) + " more" : shown;
 }
 
+function isTestFilePath(path: string): boolean {
+  const lower = path.toLowerCase();
+  return (
+    lower.endsWith("_test.go") ||
+    lower.endsWith("_test.py") ||
+    lower.endsWith("_test.rs") ||
+    /\.test\.[cm]?[jt]sx?$/.test(lower) ||
+    /\.spec\.[cm]?[jt]sx?$/.test(lower) ||
+    /(?:^|\/)(?:tests?|__tests__|fixtures?)\//.test(lower)
+  );
+}
+
+function prioritizeProdPaths(paths: readonly string[]): string[] {
+  const prod: string[] = [];
+  const tests: string[] = [];
+  for (const path of paths) {
+    if (isTestFilePath(path)) tests.push(path);
+    else prod.push(path);
+  }
+  return [...prod, ...tests];
+}
+
 function renderDecisionNote(decision: HybridAssessment): string | undefined {
   const { model, combined } = decision;
   if (model.status === "completed") {
@@ -151,7 +173,12 @@ function renderDecisionNote(decision: HybridAssessment): string | undefined {
     const details = [pct, hunkText ? "evidence " + hunkText : ""].filter(Boolean).join(" · ");
     const suffix = details ? " (" + details + ")" : "";
     if (model.choice === "owner") {
-      return "> **Decision model:** Flagged for maintainer review" + suffix + (model.coverage === "partial" ? " · partial diff coverage." : ".");
+      const lead = score !== undefined && score < 0.4
+        ? "Low-confidence signal — leans maintainer review"
+        : score !== undefined && score < 0.7
+          ? "Leans maintainer review"
+          : "Flagged for maintainer review";
+      return "> **Decision model:** " + lead + suffix + (model.coverage === "partial" ? " · partial diff coverage." : ".");
     }
     if (model.choice === "unknown") {
       return "> **Decision model:** Inconclusive — inspect the diff manually" + suffix + ".";
@@ -316,8 +343,9 @@ export function renderComment(input: {
       if (copy.action) {
         lines.push("> " + copy.action);
       }
-      const visible = finding.paths.slice(0, VISIBLE_FILES_PER_FINDING);
-      const hidden = finding.paths.slice(VISIBLE_FILES_PER_FINDING);
+      const orderedPaths = prioritizeProdPaths(finding.paths);
+      const visible = orderedPaths.slice(0, VISIBLE_FILES_PER_FINDING);
+      const hidden = orderedPaths.slice(VISIBLE_FILES_PER_FINDING);
       lines.push("", "| File | Inspect |", "| --- | --- |");
       for (const path of visible) {
         lines.push(fileRow(input.repository, input.base, input.head, compareUrl, path, Boolean(finding.previousPaths?.includes(path))));

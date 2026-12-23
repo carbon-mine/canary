@@ -119,6 +119,50 @@ test("compact hunk IDs and decision model confidence render cleanly", () => {
   assert.match(body, /evidence `h1`, `h2`, `h3`, `h4` \+3 more/);
   assert.match(body, /Flagged for maintainer review \(88% confidence\)/);
   assert.doesNotMatch(body, /`h7`/);
+
+  const lowConf = renderComment({
+    ...commentArgs,
+    findings: [],
+    decision: {
+      escalated: true,
+      effectiveSensitivity: "none",
+      combined: { action: "flag_semantic", reasons: ["model_owner_review"], unresolvedPriorSemantic: false },
+      model: { status: "completed", choice: "owner", probability: 0.42, confidence: 0.21 },
+    },
+  }, false);
+  assert.match(lowConf, /Low-confidence signal — leans maintainer review \(21% confidence\)/);
+
+  const medConf = renderComment({
+    ...commentArgs,
+    findings: [],
+    decision: {
+      escalated: true,
+      effectiveSensitivity: "none",
+      combined: { action: "flag_semantic", reasons: ["model_owner_review"], unresolvedPriorSemantic: false },
+      model: { status: "completed", choice: "owner", probability: 0.68, confidence: 0.64 },
+    },
+  }, false);
+  assert.match(medConf, /Leans maintainer review \(64% confidence\)/);
+
+  const ordered = renderComment({
+    ...commentArgs,
+    findings: [{
+      id: "api",
+      sensitivity: "high",
+      question: "Public API changed",
+      paths: [
+        "internal/rpc/a_test.go",
+        "internal/rpc/b_test.go",
+        "internal/rpc/c_test.go",
+        "internal/rpc/d_test.go",
+        "internal/rpc/e_test.go",
+        "internal/rpc/server.go",
+      ],
+    }],
+  }, false);
+  const serverIdx = ordered.indexOf("internal/rpc/server.go");
+  const detailsIdx = ordered.indexOf("<details>");
+  assert.ok(serverIdx > 0 && detailsIdx > 0 && serverIdx < detailsIdx, "production file must appear above collapsed test fold");
 });
 
 test("webhook verification fails on a changed payload and unknown scope", async () => {
