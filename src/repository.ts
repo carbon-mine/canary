@@ -5,6 +5,16 @@ import type { Env } from "./worker.js";
 import type { InstallationAccess } from "./webhook.js";
 
 type Job = { pr: number; generation: number; due: number; attempts: number; comment: number | null };
+export const CURRENT_SCHEMA_VERSION = 1;
+export type RepositoryMetrics = {
+  schemaVersion: number;
+  paused: boolean;
+  accessEpoch: number;
+  pendingJobs: number;
+  oldestDueMs: number | null;
+  activeComments: number;
+  trackedDeliveries: number;
+};
 const DEBOUNCE_MS = 4000;
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -14,10 +24,63 @@ export class RepositoryReview extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    this.sql.exec("CREATE TABLE IF NOT EXISTS repository_access (id INTEGER PRIMARY KEY, paused INTEGER NOT NULL, epoch INTEGER NOT NULL)");
-    this.sql.exec("CREATE TABLE IF NOT EXISTS access_deliveries (id TEXT PRIMARY KEY, time INTEGER NOT NULL)");
-    this.sql.exec("CREATE TABLE IF NOT EXISTS deliveries (id TEXT PRIMARY KEY, time INTEGER NOT NULL)");
-    this.sql.exec("CREATE TABLE IF NOT EXISTS jobs (pr INTEGER PRIMARY KEY, generation INTEGER NOT NULL, due INTEGER, attempts INTEGER NOT NULL, comment INTEGER, reviewed INTEGER)");
+    this.migrate();
+  }
+
+  private migrate() {
+    this.ctx.storage.transactionSync(() => {
+      this.sql.exec(
+        "CREATE TABLE IF NOT EXISTS schema_meta (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+      );
+      const row = this.sql.exec<{ version: number }>(
+        "SELECT version FROM schema_meta WHERE id = 1",
+      ).toArray()[0];
+      const storedVersion = row?.version ?? 0;
+      if (storedVersion > CURRENT_SCHEMA_VERSION) {
+        throw new Error(
+          `Incompatible repository schema version ${storedVersion}; supported maximum is ${CURRENT_SCHEMA_VERSION}`,
+        );
+      }
+      if (storedVersion < 1) {
+        this.sql.exec("CREATE TABLE IF NOT EXISTS repository_access (id INTEGER PRIMARY KEY, paused INTEGER NOT NULL, epoch INTEGER NOT NULL)");
+        this.sql.exec("CREATE TABLE IF NOT EXISTS access_deliveries (id TEXT PRIMARY KEY, time INTEGER NOT NULL)");
+        this.sql.exec("CREATE TABLE IF NOT EXISTS deliveries (id TEXT PRIMARY KEY, time INTEGER NOT NULL)");
+        this.sql.exec("CREATE TABLE IF NOT EXISTS jobs (pr INTEGER PRIMARY KEY, generation INTEGER NOT NULL, due INTEGER, attempts INTEGER NOT NULL, comment INTEGER, reviewed INTEGER)");
+      }
+      if (storedVersion < CURRENT_SCHEMA_VERSION) {
+        this.sql.exec(
+          `INSERT INTO schema_meta (id, version, updated_at) VALUES (1, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET version = excluded.version, updated_at = excluded.updated_at`,
+          CURRENT_SCHEMA_VERSION,
+          Date.now(),
+        );
+      }
+    });
+  }
+
+  metrics(): RepositoryMetrics {
+    const schemaVersion = this.sql.exec<{ version: number }>(
+      "SELECT version FROM schema_meta WHERE id = 1",
+    ).toArray()[0]?.version ?? 0;
+    const access = this.accessState();
+    const pending = this.sql.exec<{ count: number; oldest: number | null }>(
+      "SELECT COUNT(*) AS count, MIN(due) AS oldest FROM jobs WHERE due IS NOT NULL",
+    ).one();
+    const activeComments = this.sql.exec<{ count: number }>(
+      "SELECT COUNT(*) AS count FROM jobs WHERE pr <> 0 AND comment IS NOT NULL",
+    ).one().count;
+    const trackedDeliveries = this.sql.exec<{ count: number }>(
+      "SELECT (SELECT COUNT(*) FROM deliveries) + (SELECT COUNT(*) FROM access_deliveries) AS count",
+    ).one().count;
+    return {
+      schemaVersion,
+      paused: access.paused === 1,
+      accessEpoch: access.epoch,
+      pendingJobs: pending.count,
+      oldestDueMs: pending.oldest,
+      activeComments,
+      trackedDeliveries,
+    };
   }
 
   private enqueue(pr: number, due: number) {

@@ -25,5 +25,13 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Verify source and offline tests
         run: npm run verify
+      - name: Validate repository policy fixtures
+        run: |
+          npm run policy:check -- test/fixtures/repository-policies.json
+          npm run policy:check -- test/fixtures/desktop-policy.json
+      - name: Typecheck Clef experiment worker
+        run: npx tsc --ignoreConfig --noEmit --target ES2023 --module NodeNext --strict --noUncheckedIndexedAccess --types "@cloudflare/workers-types,node" --lib ES2023 --skipLibCheck experiments/clef-worker.ts
+      - name: Dry-run Worker bundle check (staging)
+        run: WRANGLER_SEND_METRICS=false npm exec -- wrangler deploy --dry-run --env staging
       - name: Check whitespace in the latest change
         run: git diff-tree --root --check -r -m HEAD

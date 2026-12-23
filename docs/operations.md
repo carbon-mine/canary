@@ -2,7 +2,7 @@
 
 The rules-only pilot accepts signed pull request and push events from the configured installation of the canary repository. Shadow mode writes assessment metadata to Worker logs. Comments mode can publish on one designated pilot pull request. Native GitHub protections and CI are independent.
 
-See the [architecture guide](architecture.md) for the request flow, Durable Object layout, and design invariants.
+See the [architecture guide](architecture.md) for the request flow, Durable Object layout, and design invariants. For policy approval, activation records, and promotion rules, see [policy-promotion.md](policy-promotion.md). For hosting rationale, see the [ADR index](adr/README.md).
 
 ## Deployment
 
@@ -105,6 +105,13 @@ Use the least disruptive lever first when an incident affects assessments or pub
    - **Compatible rollback:** Redeploy the previous known-good Worker bundle only if its Durable Object SQLite schema and migrations remain compatible. **Important:** Rolling back Worker code does **not** roll back SQLite state inside `RepositoryReview`.
    - **Forward repair:** If the issue involves stored state, schema expectations, or bad policy data, fix forward with a new reviewed commit, validate with `npm run verify`, deploy to staging first, and promote once verified.
 4. **Reconcile before resuming:** Return the Worker in `shadow` mode first. Confirm `/health` is green, verify a clean reconciliation pass (either wait for the 30-minute cron or redeliver a signed installation-added event for an active scope), and compare logged revisions against open PRs before re-enabling comment writes.
+
+### Recovery & schema compatibility (CAN-36)
+
+Durable Object SQLite state inside `RepositoryReview` persists across code deploys. Schema versioning uses a `schema_meta` table tracked against `CURRENT_SCHEMA_VERSION = 1`:
+
+- **Compatible code rollbacks succeed** when the target Worker bundle matches the stored schema version.
+- **Incompatible downgrades fail closed** when stored `schema_meta` reports a schema version newer than the deployed code supports. This prevents an older Worker from corrupting stored sticky comment IDs, tombstones, or pending `generation` counters; use forward repair instead of forcing a downgrade.
 
 The repository object reconciles open pull requests every 30 minutes. An installation suspension pauses the affected work. Repository removal or uninstall clears the affected local queue and comment records. Restoring access asks GitHub for a fresh repository-scoped token before any assessment. A missing installation reported during token issuance pauses the scope until access is restored. API failures trigger bounded retries. Closed pull requests retire their work. The pilot stores delivery IDs, jobs and app comment IDs, without storing diffs or access tokens.
 

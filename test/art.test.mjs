@@ -164,3 +164,53 @@ test("dark, light, and auto theme variants work cleanly for both renderers", () 
     assert.match(auto, /@media \(prefers-color-scheme: light\)/, `${label} auto must include media query`);
   }
 });
+
+test("light mode darkens green accents to #1a7f37 for WCAG contrast while dark mode stays #3fb950", () => {
+  const clearedLight = renderCanaryArtSvg({ state: "cleared", theme: "light" });
+  assert.ok(clearedLight.includes("#1a7f37"), "cleared light art must use #1a7f37");
+  assert.ok(!clearedLight.includes("#3fb950"), "cleared light art must not leak #3fb950");
+
+  const clearedDark = renderCanaryArtSvg({ state: "cleared", theme: "dark" });
+  assert.ok(clearedDark.includes("#3fb950"), "cleared dark art must keep #3fb950");
+  assert.ok(!clearedDark.includes("#1a7f37"), "cleared dark art must not use #1a7f37");
+
+  const clearedAuto = renderCanaryArtSvg({ state: "cleared", theme: "auto" });
+  assert.ok(clearedAuto.includes("#3fb950"), "cleared auto art must include dark #3fb950");
+  const clearedLightBlock = clearedAuto.match(/@media \(prefers-color-scheme: light\)\{((?:[^{}]|\{[^}]*\})*)\}/)?.[1] ?? "";
+  assert.ok(clearedLightBlock.includes(".accent{fill:#1a7f37}"), "cleared auto art light query must use #1a7f37");
+  assert.ok(clearedLightBlock.includes(".accent-pill{fill:#1a7f37;"), "cleared auto art light query badge must use #1a7f37");
+
+  const stripLight = renderStatusStripSvg({ sensitivity: "none", readiness: "ready", theme: "light" });
+  assert.match(stripLight, /\.accent\{fill:#1a7f37\}/, "ready light strip accent must use #1a7f37");
+  assert.match(stripLight, /\.sens-text\{fill:#1a7f37\}/, "none light strip sensitivity text must use #1a7f37");
+  assert.match(stripLight, /\.sens-badge\{fill:#1a7f37;/, "none light strip badge must use #1a7f37");
+  assert.match(stripLight, /\.sens-check\{[^}]*stroke:#1a7f37/, "none light strip checkmark must use #1a7f37");
+  assert.ok(!stripLight.includes("#3fb950"), "none/ready light strip must not leak #3fb950");
+
+  const stripDark = renderStatusStripSvg({ sensitivity: "none", readiness: "ready", theme: "dark" });
+  assert.match(stripDark, /\.accent\{fill:#3fb950\}/, "ready dark strip accent must keep #3fb950");
+  assert.match(stripDark, /\.sens-text\{fill:#3fb950\}/, "none dark strip sensitivity text must keep #3fb950");
+  assert.ok(!stripDark.includes("#1a7f37"), "none/ready dark strip must not use #1a7f37");
+
+  const stripAuto = renderStatusStripSvg({ sensitivity: "none", readiness: "ready", theme: "auto" });
+  const stripLightBlock = stripAuto.match(/@media \(prefers-color-scheme: light\)\{((?:[^{}]|\{[^}]*\})*)\}/)?.[1] ?? "";
+  assert.ok(stripLightBlock.includes(".accent{fill:#1a7f37}"), "auto strip light query must darken ready accent");
+  assert.ok(stripLightBlock.includes(".sens-text{fill:#1a7f37}"), "auto strip light query must darken none sensitivity");
+});
+
+test("status strip centers dot, icon, and label inside the PR READINESS pill", () => {
+  const ready = renderStatusStripSvg({ sensitivity: "none", readiness: "ready" });
+  const review = renderStatusStripSvg({ sensitivity: "high", readiness: "needs-review", findingsCount: 3 });
+
+  const readyMatch = ready.match(/<g class="ready-group" transform="translate\(([\d.]+), 0\)">/);
+  const reviewMatch = review.match(/<g class="ready-group" transform="translate\(([\d.]+), 0\)">/);
+  assert.ok(readyMatch, "READY pill contents must be wrapped in centered ready-group");
+  assert.ok(reviewMatch, "NEEDS REVIEW (3) pill contents must be wrapped in centered ready-group");
+
+  const readyX = Number(readyMatch[1]);
+  const reviewX = Number(reviewMatch[1]);
+  assert.ok(readyX > 300, `short READY label should be centered past x=300 (got ${readyX})`);
+  assert.ok(reviewX > 259 && reviewX < readyX, `longer label should shift left relative to READY (got ${reviewX} vs ${readyX})`);
+  assert.match(ready, /<circle class="accent ready-dot" cx="3\.5" cy="36\.5"/, "dot should use local group coordinates");
+  assert.match(ready, /<text x="27" y="40" class="accent"/, "label should use local group coordinates");
+});
