@@ -31,7 +31,7 @@ export function deliveryTarget(event: string, payload: Envelope,
   if (event !== "pull_request" || !payload.action || !actions.has(payload.action)) return;
   const pr = payload.number;
   if (typeof pr !== "number" || !Number.isSafeInteger(pr) || pr < 1) return;
-  return { pr } as const;
+  return { pr, immediate: payload.action === "opened" } as const;
 }
 
 /** An installation-wide event applies only to scopes with that exact installation ID. */

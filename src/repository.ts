@@ -60,14 +60,14 @@ export class RepositoryReview extends DurableObject<Env> {
     await this.arm();
   }
 
-  async schedule(delivery: string | null, pr: number) {
+  async schedule(delivery: string | null, pr: number, immediate = false) {
     if (this.accessState().paused) return false;
     const now = Date.now();
     this.ctx.storage.transactionSync(() => {
       this.sql.exec("DELETE FROM deliveries WHERE time < ?", now - 7 * DAY);
       if (delivery && this.sql.exec("SELECT id FROM deliveries WHERE id = ?", delivery).toArray().length) return;
       if (delivery) this.sql.exec("INSERT INTO deliveries VALUES (?,?)", delivery, now);
-      this.enqueue(pr, now + DEBOUNCE_MS);
+      this.enqueue(pr, immediate ? now : now + DEBOUNCE_MS);
     });
     await this.arm();
     return true;
@@ -129,6 +129,8 @@ export class RepositoryReview extends DurableObject<Env> {
             token, repository: scope.fullName, policy: scope.rules, number: job.pr, mode,
             slug: publisher?.APP_SLUG ?? this.env.APP_SLUG, appId: publisher?.APP_ID ?? this.env.APP_ID,
             commentId: job.comment ?? undefined, current,
+            artBaseUrl: this.env.CANARY_ART_BASE_URL,
+            plain: this.env.CANARY_PLAIN_COMMENTS === "1",
           });
           if (!sameAccess()) return;
           if (result.commentId) this.sql.exec("UPDATE jobs SET comment=? WHERE pr=?", result.commentId, job.pr);

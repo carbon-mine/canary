@@ -95,6 +95,20 @@ async function until(predicate, message) {
 test('the Worker authenticates, deduplicates and updates one advisory', { timeout: 45000 }, async () => {
   try {
     assert.equal((await send(1,delivery,false)).status,401);
+    const health = await testWorker.dispatchFetch('http://canary.invalid/health');
+    assert.equal(health.status, 200);
+    const healthJson = await health.json();
+    assert.equal(healthJson.service, 'canary');
+    assert.equal(healthJson.ok, true);
+    assert.equal(healthJson.mode, 'comments');
+    const birdRes = await testWorker.dispatchFetch('http://canary.invalid/art/canary/flagged.svg?sensitivity=high');
+    assert.equal(birdRes.status, 200);
+    assert.match(birdRes.headers.get('content-type') ?? '', /image\/svg\+xml/);
+    assert.match(await birdRes.text(), /<svg/);
+    const statusRes = await testWorker.dispatchFetch('http://canary.invalid/art/status.svg?sensitivity=high&readiness=needs-review&findings=1');
+    assert.equal(statusRes.status, 200);
+    assert.match(await statusRes.text(), /NEEDS REVIEW/);
+    assert.equal((await testWorker.dispatchFetch('http://canary.invalid/art/canary/unknown.svg')).status, 404);
     assert.equal((await send(2,{...delivery,installation:{id:42}})).status,204);
     const differentRepository = { ...delivery, repository: { id: 19, full_name: "carbon-mine/example-panel" } };
     // An identical delivery/PR number in a different repository must not share the first object's state.
@@ -103,7 +117,7 @@ test('the Worker authenticates, deduplicates and updates one advisory', { timeou
     assert.equal(shadowDelivery.status, 202);
     await until(() => writes.length === 1 && scopedReads === 2,
       'The alarms should create one canary comment and assess the other repository in shadow');
-    assert.match(comment.body,/Owner review suggested/);
+    assert.match(comment.body,/Needs owner review/);
     const afterFirst = pullReads;
     assert.equal((await send(3)).status,202);
     await delay(4500);
@@ -113,7 +127,7 @@ test('the Worker authenticates, deduplicates and updates one advisory', { timeou
     assert.equal((await send(4,{...delivery,action:'synchronize'})).status,202);
     await until(() => writes.length === 2, 'The next alarm should update the existing comment');
     assert.deepEqual(writes,['POST','PATCH']);
-    assert.match(comment.body,/Earlier flag cleared/);
+    assert.match(comment.body,/Cleared/);
     assert.equal(comment.id,99);
 
     const removal = { action: "removed", installation: delivery.installation,

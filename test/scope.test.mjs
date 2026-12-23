@@ -41,7 +41,7 @@ test("delivery routing requires the enrolled installation, repository id and nam
     action: "opened", number: 17, repository: { id: 19, full_name: entry.fullName },
     installation: { id: 8 },
   };
-  assert.deepEqual(deliveryTarget("pull_request", envelope, scope), { pr: 17 });
+  assert.deepEqual(deliveryTarget("pull_request", envelope, scope), { pr: 17, immediate: true });
   assert.equal(deliveryTarget("pull_request", { ...envelope, installation: { id: 9 } }, scope), undefined);
   assert.equal(deliveryTarget("pull_request", { ...envelope, repository: { id: 7, full_name: entry.fullName } }, scope), undefined);
   assert.equal(deliveryTarget("pull_request", { ...envelope, repository: { id: 19, full_name: "carbon-mine/canary" } }, scope), undefined);
@@ -69,6 +69,9 @@ test("a separately installed publisher is usable only on the single approved Pan
     appKey: "-----BEGIN PRIVATE KEY-----\nfixture", appSlug: "carbon-canary-panel", pullRequest: 42 };
   const raw = JSON.stringify(config);
   assert.equal(panelAdvisory(raw, scope, 42)?.installationId, 20);
+  assert.equal(panelAdvisory(JSON.stringify({ ...config, appSlug: "canary-panel" }), scope, 42)?.APP_SLUG, "canary-panel");
+  assert.equal(panelAdvisory(JSON.stringify({ ...config, appSlug: "canary" }), scope, 42)?.APP_SLUG, "canary");
+  assert.equal(panelAdvisory(JSON.stringify({ ...config, appSlug: "other-app" }), scope, 42), undefined);
   assert.equal(panelAdvisory(raw, scope, 43), undefined);
   assert.equal(panelAdvisory(raw, scope, 43, "repository")?.installationId, 20);
   assert.equal(panelAdvisory(raw, scope, 42, "shadow"), undefined);

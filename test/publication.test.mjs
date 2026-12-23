@@ -52,7 +52,7 @@ test("a PR moving during publication schedules a refresh that edits the same com
   assert.deepEqual(await assessPull(input), { retry: true, commentId: 123 });
   assert.equal((await assessPull({ ...input, commentId: 123 })).commentId, 123);
   assert.deepEqual(writes, ["POST", "PATCH"]);
-  assert.match(comment().body, /Assessment paused for draft/);
+  assert.match(comment().body, /Paused \(draft\)/);
   assert.match(comment().body, /cccccccc/);
 });
 

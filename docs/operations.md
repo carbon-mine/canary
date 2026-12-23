@@ -2,6 +2,8 @@
 
 The rules-only pilot accepts signed pull request and push events from the configured installation of the canary repository. Shadow mode writes assessment metadata to Worker logs. Comments mode can publish on one designated pilot pull request. Native GitHub protections and CI are independent.
 
+See the [architecture guide](architecture.md) for the request flow, Durable Object layout, and design invariants.
+
 ## Deployment
 
 1. Run `npm ci` and `npm run verify` from a clean checkout. Deploy staging with `npm exec wrangler deploy -- --env staging`. Check `/health` and confirm unsigned deliveries are rejected when the webhook secret is configured.
@@ -11,6 +13,41 @@ The rules-only pilot accepts signed pull request and push events from the config
 
 The pilot example is [PR #5](https://github.com/carbon-mine/canary/pull/5). The production configuration defaults to shadow. A later deployment from the checked-in configuration returns the pilot to shadow. No provider credential is required for rules-only operation.
 
+## Cloudflare health & staging verification
+
+- **Production Worker:** `carbon-mine-canary`
+- **Staging Worker:** `carbon-mine-canary-staging` (deploy with `npm exec wrangler deploy -- --env staging`)
+- **Health endpoint:** `GET /health` returns `{ service: "canary", ok: true, mode, ... }` (mode reflects the active deployment configuration when emitted).
+- **Inspect secrets without revealing values:** run `npm exec wrangler secret list` (or add `--env staging`) to confirm required runtime secrets (`APP_KEY`, `WEBHOOK_SECRET`, and optionally `PANEL_ADVISORY`) are present.
+- **Deploy check:** run `npm run verify`, deploy to staging first, confirm `/health` returns `200`, confirm unsigned `POST /github/webhook` returns `401`, and verify logs before deploying production with `npm exec wrangler deploy`.
+
+## Animated SVG art endpoints
+
+The Worker exposes theme-aware dark/light SVG endpoints used inside sticky advisory comments:
+
+- `GET /art/canary/<state>.svg` — animated colored ASCII canary matching the current state (e.g., ready, review, draft/paused, incomplete, checking).
+- `GET /art/status.svg` — visual sensitivity meter and PR readiness badge.
+
+Optional environment configuration:
+
+- `CANARY_ART_BASE_URL` — overrides the public base URL embedded in sticky comment image tags (useful when staging or custom domains serve the SVG endpoints).
+- `CANARY_PLAIN_COMMENTS=1` — opts out of embedded SVGs and renders plain-text ASCII art instead. You can preview the same output locally with `npm run replay -- <fixture.json> --format markdown --plain`.
+
+## First-comment behavior
+
+To keep guidance visible at the top of a review thread, `pull_request.opened` events bypass the standard 4-second update debounce (`0ms` scheduling) so canary can claim the first comment slot ahead of slower bots when possible. Subsequent updates (`synchronize`, `edited`, etc.) remain debounced at 4 seconds to coalesce bursts of pushes.
+
+GitHub orders PR conversation comments strictly by creation time. Pull requests opened **before** canary was installed on a repository (or before comments mode was enabled for that PR) cannot be retroactively moved to the first slot; canary's sticky comment will appear at the time it was first posted and update in place thereafter.
+
+## GitHub App naming note
+
+GitHub requires every GitHub App name and slug to be globally unique across all of GitHub. Because of that constraint, the hosted registrations use separate names even though every comment presents the lowercase product brand **canary**:
+
+- `carbon-canary` — the read-only GitHub App registration (`https://github.com/apps/carbon-canary`).
+- `canary-panel` — the separate write publisher GitHub App registration used exclusively for Carbon Panel advisory comments.
+
+Comment ownership checks match `performed_via_github_app.id` first (falling back to `<slug>[bot]`), so sticky comment continuity is preserved if an App registration slug is ever renamed.
+
 ## Add a repository for shadow evaluation
 
 Review the repository policy and record the approval before activating it. The [policy registry example](../test/fixtures/repository-policies.json) is synthetic. Use the immutable GitHub repository ID, its app installation ID and the reviewed policy commit in `policyRevision`. Keep the approved rules in the same registry entry. The revision is an operator-supplied reference for audit logs. The Worker evaluates the deployed rules.
@@ -18,6 +55,17 @@ Review the repository policy and record the approval before activating it. The [
 Run `npm run build` and `npm run policy:check -- path/to/repository-policies.json`. Set `REPOSITORY_POLICIES` in the Worker deployment configuration using the approved JSON. The v1 registry supports only disabled and shadow modes. An omitted mode is disabled, and an invalid registry leaves additional repositories inactive. Keep the JSON under 5 KB.
 
 Install the app only on selected repositories. For an approved repository, set its entry to shadow and deploy. Confirm a real assessment names the expected repository, head, base and policy revision. The assessment log records coverage counts and processing time. Draft records skip file reads. Stale assessments record a retry event. Compare logged revisions with the current PR before using the result. Shadow jobs request read-only tokens scoped to the one repository and produce logs. Disable an entry to stop its work while leaving the other repositories active. The existing canary installation keeps its original state key.
+
+## Onboarding another repository (e.g., Carbon Desktop)
+
+Start with a synthetic, **disabled** policy fixture isolated from other repositories' rules. For Carbon Desktop, see [desktop-policy.json](../test/fixtures/desktop-policy.json), which defines Desktop-specific rules (instance isolation, launch permissions, updater/signing, desktop release workflows, and docs) and deliberately omits Panel-only Docker or database migration rules.
+
+Onboarding checklist:
+
+1. Validate the draft registry locally with `npm run policy:check -- test/fixtures/desktop-policy.json` (or your reviewed copy).
+2. Replace synthetic IDs with the immutable GitHub `repositoryId`, `installationId`, and reviewed 40-character commit SHA in `policyRevision`.
+3. Keep `mode: "disabled"` until maintainer approval is recorded, then move to `mode: "shadow"` first.
+4. Capture and inspect shadow logs against open PRs before proposing any separate write-scoped publisher.
 
 ## Panel advisory rollout
 
@@ -44,9 +92,19 @@ scope and cannot revive a paused installation.
 
 A push to protected main builds a Worker bundle in GitHub Actions and tests that bundle in the simulated GitHub environment. The uploaded candidate includes the tested script, its SHA-256 checksum and its source commit. Download artifacts from a successful workflow run on main. Check the recorded revision against the run and run `sha256sum --check SHA256SUMS` before using the bundle. Hosted deployment is still operator-run.
 
-## Recovery
+## Rollback & forward repair runbook (CAN-38)
 
-For an incident, redeploy with `REVIEW_MODE=disabled` or suspend the app installation at GitHub. Check current PRs and delete or correct stale pilot comments through GitHub. If a compatible Worker revision can be restored, record the rollback and bring the app back in shadow mode. A Worker rollback does not restore database state.
+Use the least disruptive lever first when an incident affects assessments or published comments:
+
+1. **Pause immediately:**
+   - Pause all repositories by deploying with `REVIEW_MODE=disabled`, or
+   - Pause only Carbon Panel comment writes (keeping shadow assessments running) by setting `PANEL_ADVISORY_SCOPE=shadow`, or
+   - Suspend the affected GitHub App installation at GitHub if webhook traffic or token issuance must stop immediately.
+2. **Assess impact:** Check Worker logs (`assessment`, `assessment_retry`, `assessment_stale`, `assessment_access_paused`) and inspect current open PRs. Delete or edit inaccurate comments manually through GitHub if required (remembering that deleting a sticky comment leaves a tombstone ID so canary will not repost it automatically).
+3. **Choose rollback vs forward repair:**
+   - **Compatible rollback:** Redeploy the previous known-good Worker bundle only if its Durable Object SQLite schema and migrations remain compatible. **Important:** Rolling back Worker code does **not** roll back SQLite state inside `RepositoryReview`.
+   - **Forward repair:** If the issue involves stored state, schema expectations, or bad policy data, fix forward with a new reviewed commit, validate with `npm run verify`, deploy to staging first, and promote once verified.
+4. **Reconcile before resuming:** Return the Worker in `shadow` mode first. Confirm `/health` is green, verify a clean reconciliation pass (either wait for the 30-minute cron or redeliver a signed installation-added event for an active scope), and compare logged revisions against open PRs before re-enabling comment writes.
 
 The repository object reconciles open pull requests every 30 minutes. An installation suspension pauses the affected work. Repository removal or uninstall clears the affected local queue and comment records. Restoring access asks GitHub for a fresh repository-scoped token before any assessment. A missing installation reported during token issuance pauses the scope until access is restored. API failures trigger bounded retries. Closed pull requests retire their work. The pilot stores delivery IDs, jobs and app comment IDs, without storing diffs or access tokens.
 

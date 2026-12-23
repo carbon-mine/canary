@@ -2,6 +2,10 @@ import type { RepositoryReview } from "./repository.js";
 import type { Credentials } from "./github.js";
 import { activeRepositories } from "./scope.js";
 import { deliveryTarget, installationAccess, validSignature } from "./webhook.js";
+import {
+  ART_STATES, artHeaders, READINESS_STATES, renderCanaryArtSvg, renderStatusStripSvg, SENSITIVITY_LEVELS,
+  type ArtState, type ArtTheme, type Readiness, type Sensitivity,
+} from "./art.js";
 export { RepositoryReview } from "./repository.js";
 
 export type Env = Credentials & {
@@ -15,9 +19,24 @@ export type Env = Credentials & {
   REPOSITORY_POLICIES?: string;
   PANEL_ADVISORY?: string;
   PANEL_ADVISORY_SCOPE?: string;
+  CANARY_ART_BASE_URL?: string;
+  CANARY_PLAIN_COMMENTS?: string;
 };
 
 const MAX_BYTES = 1024 * 1024;
+const VALID_THEMES = new Set<ArtTheme>(["dark", "light", "auto"]);
+
+function pickTheme(value: string | null): ArtTheme {
+  return value && VALID_THEMES.has(value as ArtTheme) ? (value as ArtTheme) : "auto";
+}
+
+function pickSensitivity(value: string | null, fallback: Sensitivity = "none"): Sensitivity {
+  return value && (SENSITIVITY_LEVELS as readonly string[]).includes(value) ? (value as Sensitivity) : fallback;
+}
+
+function pickReadiness(value: string | null, fallback: Readiness = "ready"): Readiness {
+  return value && (READINESS_STATES as readonly string[]).includes(value) ? (value as Readiness) : fallback;
+}
 
 async function readBody(request: Request) {
   if (Number(request.headers.get("content-length")) > MAX_BYTES || !request.body) return;
@@ -39,8 +58,38 @@ async function readBody(request: Request) {
 
 export default {
   async fetch(request, env) {
-    const pathname = new URL(request.url).pathname;
-    if (request.method === "GET" && pathname === "/health") return Response.json({ service: "canary", ok: true });
+    const url = new URL(request.url);
+    const pathname = url.pathname;
+    if (request.method === "GET" && pathname === "/health") {
+      return Response.json({
+        service: "canary",
+        ok: true,
+        mode: env.REVIEW_MODE ?? "shadow",
+        panelAdvisoryScope: env.PANEL_ADVISORY_SCOPE ?? "designated-pr",
+        artEnabled: env.CANARY_PLAIN_COMMENTS !== "1",
+      });
+    }
+    if (request.method === "GET" && pathname.startsWith("/art/canary/") && pathname.endsWith(".svg")) {
+      const state = pathname.slice("/art/canary/".length, -".svg".length);
+      if (!(ART_STATES as readonly string[]).includes(state)) return new Response("Not found", { status: 404 });
+      const svg = renderCanaryArtSvg({
+        state: state as ArtState,
+        sensitivity: pickSensitivity(url.searchParams.get("sensitivity"), state === "flagged" ? "high" : "none"),
+        theme: pickTheme(url.searchParams.get("theme")),
+      });
+      return new Response(svg, { status: 200, headers: artHeaders() });
+    }
+    if (request.method === "GET" && pathname === "/art/status.svg") {
+      const rawCount = Number(url.searchParams.get("findings") ?? "0");
+      const findingsCount = Number.isSafeInteger(rawCount) && rawCount > 0 ? Math.min(rawCount, 999) : 0;
+      const svg = renderStatusStripSvg({
+        sensitivity: pickSensitivity(url.searchParams.get("sensitivity"), "none"),
+        readiness: pickReadiness(url.searchParams.get("readiness"), "ready"),
+        findingsCount,
+        theme: pickTheme(url.searchParams.get("theme")),
+      });
+      return new Response(svg, { status: 200, headers: artHeaders() });
+    }
     if (request.method !== "POST" || pathname !== "/github/webhook") return new Response("Not found", { status: 404 });
     if (!env.WEBHOOK_SECRET) return new Response("Webhook disabled", { status: 503 });
     const bytes = await readBody(request);
@@ -71,7 +120,11 @@ export default {
     for (const scope of repositories) {
       const target = deliveryTarget(event, payload, scope);
       if (!target) continue;
-      const accepted = await env.REPOSITORY.getByName(scope.stateKey).schedule(delivery, target.pr ?? 0);
+      const accepted = await env.REPOSITORY.getByName(scope.stateKey).schedule(
+        delivery,
+        "pr" in target ? (target.pr ?? 0) : 0,
+        "immediate" in target ? Boolean(target.immediate) : false,
+      );
       return new Response(null, { status: accepted ? 202 : 204 });
     }
     return new Response(null, { status: 204 });
