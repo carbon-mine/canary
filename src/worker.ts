@@ -96,7 +96,9 @@ export default {
       const findingsCount = Number.isSafeInteger(rawCount) && rawCount > 0 ? Math.min(rawCount, 999) : 0;
       const riskParam = url.searchParams.get("risk");
       const parsedRisk = riskParam !== null && /^\d{1,3}$/.test(riskParam) ? Number(riskParam) : undefined;
-      const riskScore = parsedRisk !== undefined && parsedRisk <= 100 ? parsedRisk : undefined;
+      const riskScore = parsedRisk !== undefined && parsedRisk <= 100
+        ? (parsedRisk <= 10 ? Math.max(1, parsedRisk) : Math.max(1, Math.min(10, Math.round(parsedRisk / 10))))
+        : undefined;
       const renderFn = pathname === "/art/card.svg" ? renderStatusCardSvg : renderBannerSvg;
       const svg = renderFn({
         state,

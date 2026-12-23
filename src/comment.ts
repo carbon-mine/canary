@@ -1,5 +1,5 @@
 import { deriveReadiness, highestSensitivity, type Finding, type Readiness, type Sensitivity } from "./policy.js";
-import { highestTier, type HeuristicAnalysis } from "./heuristics.js";
+import { riskScoreToTier, type DiffChange, type HeuristicAnalysis } from "./heuristics.js";
 import type { VerboseAdvisory } from "./advisory.js";
 import type { HybridAssessment } from "./decision-engine.js";
 import { isValidLogin, normalizeMaintainers } from "./maintainers.js";
@@ -7,6 +7,7 @@ import { isValidLogin, normalizeMaintainers } from "./maintainers.js";
 export const marker = "<!-- carbon-mine-canary:review:v1 -->";
 export const DEFAULT_ART_BASE_URL = "https://carbon-mine-canary.naphadeatharv.workers.dev";
 const VISIBLE_FILES_PER_FINDING = 5;
+const MAX_OTHER_FILES = 25;
 
 const SENSITIVITY_RANK: Record<Sensitivity, number> = {
   critical: 4,
@@ -75,19 +76,16 @@ function safeBaseUrl(raw?: string): string {
   return /^https:\/\/[a-z0-9.-]+(?:\/[a-z0-9._/-]*)?$/i.test(candidate) ? candidate : DEFAULT_ART_BASE_URL;
 }
 
-function sensitivityBarText(level: Sensitivity): string {
-  switch (level) {
-    case "critical": return "[####] CRITICAL";
-    case "high": return "[###.] HIGH";
-    case "medium": return "[##..] MEDIUM";
-    case "low": return "[#...] LOW";
-    default: return "[....] NONE";
-  }
+function riskBarText(score: number | undefined, tier: Sensitivity, draft: boolean): string {
+  if (draft || score === undefined) return "PAUSED";
+  const clamped = Math.max(1, Math.min(10, Math.round(score)));
+  return "[" + "#".repeat(clamped) + ".".repeat(10 - clamped) + "] " + clamped + "/10 " + SENSITIVITY_LABEL[tier];
 }
 
-function readinessText(readiness: Readiness): string {
+function readinessText(readiness: Readiness, tier: Sensitivity): string {
   switch (readiness) {
-    case "needs-review": return "NEEDS REVIEW";
+    case "needs-review":
+      return tier === "low" || tier === "medium" ? "REVIEW" : "NEEDS REVIEW";
     case "ready": return "READY";
     case "draft": return "DRAFT · PAUSED";
     case "incomplete": return "INCOMPLETE";
@@ -105,21 +103,85 @@ function plainBird(state: "flagged" | "cleared" | "draft" | "incomplete" | "pend
   }
 }
 
-function fileRow(repository: string, base: string, head: string, compareUrl: string, path: string, previous: boolean): string {
-  const revision = previous ? base : head;
-  const label = previous ? "Base file" : "File";
-  const location = "https://github.com/" + repository + "/blob/" + revision + "/" + encodePath(path);
-  return "| " + safeCode(path) + " | [Diff](" + compareUrl + ") · [" + label + "](" + location + ") |";
-}
-
 function safeText(text: string) {
   return text.replace(/[\p{C}]/gu, " ").replace(/[<>]/g, "").replace(/@([a-z0-9_-]+)/gi, "$1").trim();
 }
 
-function formatBlastRadius(heuristics: HeuristicAnalysis): string {
+function safeCell(text: string) {
+  return safeText(text).replace(/\|/g, "&#124;");
+}
+
+function statusBadge(status?: string): string {
+  if (status === "added") return " `new`";
+  if (status === "removed") return " `del`";
+  if (status === "renamed") return " `ren`";
+  return "";
+}
+
+function deltaText(change?: DiffChange): string {
+  if (!change) return "—";
+  const hasStats = typeof change.additions === "number" || typeof change.deletions === "number";
+  const badge = statusBadge(change.status);
+  if (hasStats) {
+    return "`+" + (change.additions ?? 0) + "/-" + (change.deletions ?? 0) + "`" + badge;
+  }
+  if (badge) return badge.trim();
+  return "—";
+}
+
+function renderFileTable(options: {
+  repository: string;
+  base: string;
+  head: string;
+  compareUrl: string;
+  paths: readonly string[];
+  previousPaths?: readonly string[];
+  changeByPath: ReadonlyMap<string, DiffChange>;
+  fileNotes?: Readonly<Record<string, string>>;
+}): string[] {
+  const { repository, base, head, compareUrl, paths, previousPaths, changeByPath, fileNotes } = options;
+  const hasDelta = paths.some(p => {
+    const ch = changeByPath.get(p);
+    return Boolean(ch && (typeof ch.additions === "number" || typeof ch.deletions === "number" || (ch.status && ch.status !== "modified")));
+  });
+  const hasNotes = Boolean(fileNotes && paths.some(p => Boolean(fileNotes[p])));
+
+  const rows: string[] = [];
+  if (hasDelta && hasNotes) {
+    rows.push("| File | Changes | Summary | Inspect |", "| --- | --- | --- | --- |");
+  } else if (hasDelta) {
+    rows.push("| File | Changes | Inspect |", "| --- | --- | --- |");
+  } else if (hasNotes) {
+    rows.push("| File | Summary | Inspect |", "| --- | --- | --- |");
+  } else {
+    rows.push("| File | Inspect |", "| --- | --- |");
+  }
+
+  for (const path of paths) {
+    const previous = Boolean(previousPaths?.includes(path));
+    const revision = previous ? base : head;
+    const label = previous ? "Base file" : "File";
+    const location = "https://github.com/" + repository + "/blob/" + revision + "/" + encodePath(path);
+    const links = "[Diff](" + compareUrl + ") · [" + label + "](" + location + ")";
+    const change = changeByPath.get(path);
+    const note = fileNotes?.[path] ? safeCell(fileNotes[path]) : "—";
+    if (hasDelta && hasNotes) {
+      rows.push("| " + safeCode(path) + " | " + deltaText(change) + " | " + note + " | " + links + " |");
+    } else if (hasDelta) {
+      rows.push("| " + safeCode(path) + " | " + deltaText(change) + " | " + links + " |");
+    } else if (hasNotes) {
+      rows.push("| " + safeCode(path) + " | " + note + " | " + links + " |");
+    } else {
+      rows.push("| " + safeCode(path) + " | " + links + " |");
+    }
+  }
+  return rows;
+}
+
+function formatBlastRadius(heuristics: HeuristicAnalysis, effectiveRiskScore: number, effectiveTier: Sensitivity): string {
   const br = heuristics.blastRadius;
   const parts = [
-    "**Risk:** `" + heuristics.riskScore + "/100`",
+    "**Risk:** `" + effectiveRiskScore + "/10` (`" + SENSITIVITY_LABEL[effectiveTier] + "`)",
     "`" + br.filesChanged + "` " + (br.filesChanged === 1 ? "file" : "files"),
   ];
   if (br.subsystems.length > 0) {
@@ -164,6 +226,14 @@ function prioritizeProdPaths(paths: readonly string[]): string[] {
   return [...prod, ...tests];
 }
 
+function fallbackRiskScore(findings: readonly Finding[]): number {
+  if (findings.length === 0) return 1;
+  const top = highestSensitivity(findings);
+  if (top === "critical") return 6;
+  if (top === "high") return 4;
+  return 3;
+}
+
 function renderDecisionNote(decision: HybridAssessment): string | undefined {
   const { model, combined } = decision;
   if (model.status === "completed") {
@@ -184,19 +254,17 @@ function renderDecisionNote(decision: HybridAssessment): string | undefined {
       return "> **Decision model:** Inconclusive — inspect the diff manually" + suffix + ".";
     }
     if (decision.escalated && combined.action !== "silent") {
-      return "> **Decision model:** Rated routine" + suffix + ", but explicit rules or high-risk heuristics remain active.";
+      return "> **Decision model:** Rated routine" + suffix + ", while matched path rules or diff checks remain active.";
     }
     return undefined;
   }
   if (model.status === "suspected_secret") {
     return "> **Decision model:** Skipped because a suspected secret was detected in the diff. Rule and heuristic checks still ran.";
   }
-  if (model.status === "budget_exhausted") {
-    return "> **Decision model:** Skipped because the token budget was reached. Rule and heuristic checks still ran.";
+  if (model.status === "budget_exhausted" && combined.action === "incomplete") {
+    return "> **Decision model:** Skipped because the daily token budget was reached. Rule and heuristic checks still ran.";
   }
-  if (model.status === "malformed" || model.status === "unavailable") {
-    return "> **Decision model:** Unavailable (" + model.status + "). Rule and heuristic checks still ran.";
-  }
+  // Quietly omit transient 'unavailable' / 'malformed' noise when deterministic rules & heuristics already ran.
   return undefined;
 }
 
@@ -219,6 +287,7 @@ export function renderComment(input: {
   heuristics?: HeuristicAnalysis;
   advisory?: VerboseAdvisory;
   decision?: HybridAssessment;
+  changes?: readonly DiffChange[];
 }, existing: boolean): string | undefined {
   const heuristics = input.heuristics;
   const advisory = input.advisory;
@@ -240,10 +309,18 @@ export function renderComment(input: {
     return sb - sa || a.id.localeCompare(b.id);
   });
 
-  const baseSensitivity = input.draft ? "none" : highestSensitivity(sortedFindings);
-  const sensitivity = input.draft
+  const effectiveRiskScore: number | undefined = input.draft
+    ? undefined
+    : decision
+      ? decision.effectiveRiskScore
+      : heuristics
+        ? heuristics.riskScore
+        : fallbackRiskScore(sortedFindings);
+  const effectiveTier: Sensitivity = input.draft
     ? "none"
-    : (decision?.effectiveSensitivity ?? highestTier(baseSensitivity, heuristics?.tier ?? "none"));
+    : effectiveRiskScore !== undefined
+      ? riskScoreToTier(effectiveRiskScore)
+      : "low";
   const readiness: Readiness = input.draft
     ? "draft"
     : anyAttention
@@ -279,23 +356,22 @@ export function renderComment(input: {
     lines.push(
       "### canary · " + title,
       "",
-      "**Sensitivity:** `" + sensitivityBarText(sensitivity) + "` · **PR Readiness:** `" + readinessText(readiness) + "`" +
-        (heuristics ? " · **Risk:** `" + heuristics.riskScore + "/100`" : ""),
+      "**Risk:** `" + riskBarText(effectiveRiskScore, effectiveTier, input.draft) + "` · **PR Readiness:** `" + readinessText(readiness, effectiveTier) + "`",
       "",
       summary,
     );
   } else {
     const baseUrl = safeBaseUrl(input.artBaseUrl);
     const cardUrl = baseUrl + "/art/card.svg?state=" + encodeURIComponent(artState) +
-      "&sensitivity=" + encodeURIComponent(sensitivity) +
+      "&sensitivity=" + encodeURIComponent(effectiveTier) +
       "&readiness=" + encodeURIComponent(readiness) +
       "&findings=" + encodeURIComponent(String(attentionCount)) +
-      (heuristics ? "&risk=" + encodeURIComponent(String(heuristics.riskScore)) : "") +
+      (effectiveRiskScore !== undefined ? "&risk=" + encodeURIComponent(String(effectiveRiskScore)) : "") +
       (firstQuiet ? "&firstQuiet=1" : "");
-    const cardAlt = "canary · " + title + " — Sensitivity: " + SENSITIVITY_LABEL[sensitivity] +
-      (heuristics ? " | Risk: " + heuristics.riskScore + "/100" : "") +
-      " | PR Readiness: " + readinessText(readiness);
-    const birdUrl = baseUrl + "/art/perch.svg?state=" + encodeURIComponent(artState) + "&sensitivity=" + encodeURIComponent(sensitivity);
+    const cardAlt = "canary · " + title + " — Risk: " +
+      (effectiveRiskScore !== undefined ? effectiveRiskScore + "/10 (" + SENSITIVITY_LABEL[effectiveTier] + ")" : "PAUSED") +
+      " | PR Readiness: " + readinessText(readiness, effectiveTier);
+    const birdUrl = baseUrl + "/art/perch.svg?state=" + encodeURIComponent(artState) + "&sensitivity=" + encodeURIComponent(effectiveTier);
     const birdAlt = "canary perch animation: " + artState;
     lines.push(
       "<img src=\"" + cardUrl + "\" alt=\"" + cardAlt + "\" width=\"500\" />",
@@ -306,8 +382,8 @@ export function renderComment(input: {
     );
   }
 
-  if (!input.draft && heuristics && heuristics.blastRadius.filesChanged > 0) {
-    lines.push("", formatBlastRadius(heuristics));
+  if (!input.draft && heuristics && heuristics.blastRadius.filesChanged > 0 && effectiveRiskScore !== undefined) {
+    lines.push("", formatBlastRadius(heuristics, effectiveRiskScore, effectiveTier));
   }
 
   if (!input.draft && advisory && advisory.source !== "none" && advisory.whatChanged && advisory.checks.length > 0) {
@@ -331,6 +407,15 @@ export function renderComment(input: {
     }
   }
 
+  const changeByPath = new Map<string, DiffChange>();
+  if (input.changes) {
+    for (const ch of input.changes) {
+      changeByPath.set(ch.path, ch);
+      if (ch.previousPath) changeByPath.set(ch.previousPath, ch);
+    }
+  }
+  const shownRulePaths = new Set<string>();
+
   if (!input.draft && anyAttention) {
     const safeMaintainers = normalizeMaintainers(input.maintainers ?? []);
     if (safeMaintainers.length > 0) {
@@ -344,12 +429,22 @@ export function renderComment(input: {
         lines.push("> " + copy.action);
       }
       const orderedPaths = prioritizeProdPaths(finding.paths);
+      for (const path of orderedPaths) shownRulePaths.add(path);
       const visible = orderedPaths.slice(0, VISIBLE_FILES_PER_FINDING);
       const hidden = orderedPaths.slice(VISIBLE_FILES_PER_FINDING);
-      lines.push("", "| File | Inspect |", "| --- | --- |");
-      for (const path of visible) {
-        lines.push(fileRow(input.repository, input.base, input.head, compareUrl, path, Boolean(finding.previousPaths?.includes(path))));
-      }
+      lines.push(
+        "",
+        ...renderFileTable({
+          repository: input.repository,
+          base: input.base,
+          head: input.head,
+          compareUrl,
+          paths: visible,
+          previousPaths: finding.previousPaths,
+          changeByPath,
+          fileNotes: advisory?.fileNotes,
+        }),
+      );
       if (hidden.length > 0) {
         const overflow = hidden.slice(0, 20);
         const remaining = hidden.length - overflow.length;
@@ -357,12 +452,17 @@ export function renderComment(input: {
           "",
           "<details><summary>Show " + hidden.length + " more matching " + (hidden.length === 1 ? "file" : "files") + "</summary>",
           "",
-          "| File | Inspect |",
-          "| --- | --- |",
+          ...renderFileTable({
+            repository: input.repository,
+            base: input.base,
+            head: input.head,
+            compareUrl,
+            paths: overflow,
+            previousPaths: finding.previousPaths,
+            changeByPath,
+            fileNotes: advisory?.fileNotes,
+          }),
         );
-        for (const path of overflow) {
-          lines.push(fileRow(input.repository, input.base, input.head, compareUrl, path, Boolean(finding.previousPaths?.includes(path))));
-        }
         if (remaining > 0) {
           lines.push("", "_" + remaining + " additional matching paths omitted._");
         }
@@ -383,8 +483,8 @@ export function renderComment(input: {
         const safeFiles = signal.paths.slice(0, 2).map(p => safeCode(p)).join(", ") +
           (signal.paths.length > 2 ? " +" + (signal.paths.length - 2) : "");
         const lineHint = signal.lineNumbers?.length ? " (L" + signal.lineNumbers.slice(0, 3).join(", L") + ")" : "";
-        const titleCell = safeText(signal.title).replace(/\|/g, "&#124;") + lineHint;
-        const actionCell = safeText(signal.action).replace(/\|/g, "&#124;");
+        const titleCell = safeCell(signal.title) + lineHint;
+        const actionCell = safeCell(signal.action);
         return "| `" + SENSITIVITY_LABEL[signal.severity] + "` | " + titleCell + " | " + safeFiles + " | " + actionCell + " |";
       };
       for (const signal of visibleSignals) {
@@ -409,6 +509,40 @@ export function renderComment(input: {
     }
     if (!input.complete) {
       lines.push("", "> **Note:** GitHub did not return the full changed-file list. Check the remaining files manually.");
+    }
+  }
+
+  // Provide collapsible visibility into changed files outside matched rule tables.
+  if (!input.draft && input.changes && input.changes.length > 0) {
+    const otherPaths = prioritizeProdPaths(
+      [...new Set(input.changes.map(c => c.path).filter(p => !shownRulePaths.has(p)))].sort(),
+    );
+    if (otherPaths.length > 0) {
+      const heading = shownRulePaths.size > 0
+        ? "Other changed files (" + otherPaths.length + ")"
+        : "Changed files (" + otherPaths.length + ")";
+      const visibleOther = otherPaths.slice(0, MAX_OTHER_FILES);
+      const remainingOther = otherPaths.length - visibleOther.length;
+      const removedPaths = input.changes.filter(c => c.status === "removed").map(c => c.path);
+      lines.push(
+        "",
+        "<details><summary>" + heading + "</summary>",
+        "",
+        ...renderFileTable({
+          repository: input.repository,
+          base: input.base,
+          head: input.head,
+          compareUrl,
+          paths: visibleOther,
+          previousPaths: removedPaths,
+          changeByPath,
+          fileNotes: advisory?.fileNotes,
+        }),
+      );
+      if (remainingOther > 0) {
+        lines.push("", "_" + remainingOther + " additional changed files omitted._");
+      }
+      lines.push("", "</details>");
     }
   }
 

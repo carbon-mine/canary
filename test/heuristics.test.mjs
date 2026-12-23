@@ -57,7 +57,7 @@ function assertNoSignalLeaks(analysis, forbiddenSubstrings) {
 }
 
 test("exports HEURISTICS_VERSION and highestTier helper", () => {
-  assert.equal(HEURISTICS_VERSION, "3");
+  assert.equal(HEURISTICS_VERSION, "4");
   assert.equal(highestTier("none", "low"), "low");
   assert.equal(highestTier("high", "medium"), "high");
   assert.equal(highestTier("critical", "high"), "critical");
@@ -125,7 +125,7 @@ test("workflow detectors catch risky YAML and ignore pinned/local/safe YAML", ()
     "workflow-write-all",
   ]);
   assert.equal(bad.tier, "critical");
-  assert.ok(bad.riskScore >= 80);
+  assert.ok(bad.riskScore >= 9 && bad.riskScore <= 10);
   assertNoSignalLeaks(bad, ["API_TOKEN", "example.invalid", "github.event.issue.title"]);
 
   // Partial hunk where run: | is in context lines.
@@ -163,8 +163,8 @@ test("workflow detectors catch risky YAML and ignore pinned/local/safe YAML", ()
     },
   ]);
   assert.deepEqual(safe.signals, []);
-  assert.equal(safe.riskScore, 0);
-  assert.equal(safe.tier, "none");
+  assert.equal(safe.riskScore, 1);
+  assert.equal(safe.tier, "low");
 });
 
 test("auth-crypto-weakness and auth-boundary-bypass positive and negative cases", () => {
@@ -186,7 +186,7 @@ test("auth-crypto-weakness and auth-boundary-bypass positive and negative cases"
   ]);
   assert.equal(weak.signals.some(s => s.id === "auth-crypto-weakness"), true);
   assert.equal(weak.signals.some(s => s.id === "auth-boundary-bypass"), true);
-  assert.ok(weak.riskScore >= 60);
+  assert.ok(weak.riskScore >= 7 && weak.riskScore <= 10);
   assert.ok(weak.tier === "high" || weak.tier === "critical");
 
   const pythonAndGo = analyzeDiff([
@@ -253,7 +253,7 @@ test("command-injection and sql-injection catch sinks and ignore harmless lookal
   assert.ok(cmdSig);
   assert.equal(cmdSig.severity, "critical");
   assert.equal(cmdSig.matchCount, 9);
-  assert.ok(cmdBad.riskScore >= 80);
+  assert.ok(cmdBad.riskScore >= 9 && cmdBad.riskScore <= 10);
   assert.equal(cmdBad.tier, "critical");
 
   const cmdSafe = analyzeDiff([
@@ -294,7 +294,7 @@ test("command-injection and sql-injection catch sinks and ignore harmless lookal
   assert.ok(sqlSig);
   assert.equal(sqlSig.severity, "critical");
   assert.equal(sqlSig.matchCount, 4);
-  assert.ok(sqlBad.riskScore >= 80);
+  assert.ok(sqlBad.riskScore >= 9 && sqlBad.riskScore <= 10);
   assert.equal(sqlBad.tier, "critical");
   assertNoSignalLeaks(sqlBad, ["userId", "sessionId", "SELECT * FROM"]);
 
@@ -456,8 +456,8 @@ test("comment-only, whitespace-only, and removed-line edits emit zero signals an
   ]);
   assert.equal(pureComments.blastRadius.commentsOnly, true);
   assert.deepEqual(pureComments.signals, []);
-  assert.equal(pureComments.riskScore, 0);
-  assert.equal(pureComments.tier, "none");
+  assert.equal(pureComments.riskScore, 1);
+  assert.equal(pureComments.tier, "low");
   assert.equal(pureComments.dampening.includes("comments_only_dampened"), true);
   assert.equal(pureComments.shouldEscalateToModel, false);
 
@@ -469,7 +469,7 @@ test("comment-only, whitespace-only, and removed-line edits emit zero signals an
     },
   ]);
   assert.equal(yamlComments.blastRadius.commentsOnly, true);
-  assert.equal(yamlComments.riskScore, 0);
+  assert.equal(yamlComments.riskScore, 1);
   assert.equal(yamlComments.shouldEscalateToModel, false);
 });
 
@@ -485,8 +485,8 @@ test("noise dampening for 2000-line doc-only and 2000-line test-only PRs vs 10-l
   ]);
   assert.equal(bigDocs.blastRadius.docsOnly, true);
   assert.equal(bigDocs.blastRadius.churn, 0);
-  assert.equal(bigDocs.riskScore, 0);
-  assert.equal(bigDocs.tier, "none");
+  assert.equal(bigDocs.riskScore, 1);
+  assert.equal(bigDocs.tier, "low");
   assert.equal(bigDocs.dampening.includes("docs_only_dampened"), true);
   assert.equal(bigDocs.shouldEscalateToModel, false);
 
@@ -502,8 +502,8 @@ test("noise dampening for 2000-line doc-only and 2000-line test-only PRs vs 10-l
   assert.equal(bigTests.blastRadius.testsOnly, true);
   assert.equal(bigTests.blastRadius.testDelta, "test-only");
   assert.equal(bigTests.dampening.includes("tests_only_dampened"), true);
-  assert.ok(bigTests.riskScore <= 19, `expected <= 19, got ${bigTests.riskScore}`);
-  assert.ok(bigTests.tier === "none" || bigTests.tier === "low");
+  assert.ok(bigTests.riskScore <= 3, `expected <= 3, got ${bigTests.riskScore}`);
+  assert.equal(bigTests.tier, "low");
 
   const smallCritical = analyzeDiff([
     {
@@ -514,7 +514,7 @@ test("noise dampening for 2000-line doc-only and 2000-line test-only PRs vs 10-l
       patch: makePatch(1, ["on: pull_request_target"]),
     },
   ]);
-  assert.ok(smallCritical.riskScore >= 80);
+  assert.ok(smallCritical.riskScore >= 9);
   assert.equal(smallCritical.tier, "critical");
 
   const smallSql = analyzeDiff([
@@ -526,7 +526,7 @@ test("noise dampening for 2000-line doc-only and 2000-line test-only PRs vs 10-l
       patch: makePatch(1, ["db.query(`SELECT * FROM users WHERE id = ${id}`);"]),
     },
   ]);
-  assert.ok(smallSql.riskScore >= 80);
+  assert.ok(smallSql.riskScore >= 9);
   assert.equal(smallSql.tier, "critical");
 });
 
@@ -599,7 +599,7 @@ test("escalation gating handles mid-band risk, unruled code, and clean PRs", () 
       patch: makePatch(1, ["      - uses: actions/checkout@v4"]),
     },
   ]);
-  assert.ok(midBand.riskScore >= 20 && midBand.riskScore <= 64);
+  assert.ok(midBand.riskScore >= 4 && midBand.riskScore <= 6);
   assert.equal(midBand.shouldEscalateToModel, true);
   assert.equal(midBand.escalationReasons.includes("ambiguous_risk_band"), true);
 
@@ -636,8 +636,8 @@ test("escalation gating handles mid-band risk, unruled code, and clean PRs", () 
       patch: makePatch(1, ["export const add = (a, b) => a + b;"]),
     },
   ]);
-  assert.equal(clean.riskScore, 0);
-  assert.equal(clean.tier, "none");
+  assert.equal(clean.riskScore, 1);
+  assert.equal(clean.tier, "low");
   assert.equal(clean.shouldEscalateToModel, false);
 });
 
@@ -714,4 +714,62 @@ test("live audit regressions: test-file ../.. ignored, CI-only testDelta is n/a,
   assert.equal(dependabot.blastRadius.testDelta, "n/a");
   assert.equal(dependabot.blastRadius.codeAdditions, 33);
   assert.equal(dependabot.blastRadius.codeDeletions, 33);
+});
+
+test("pass-3 regressions: guarded path.join (PR #1097), no HIGH skew on trivial CI edits, and Dockerfile testDelta", () => {
+  // PR #1097 hardened python3 unzip shim enforces os.path.commonpath right after os.path.join.
+  const guardedUnzip = analyzeDiff(
+    [
+      {
+        path: ".github/workflows/playwright-container-proof.yml",
+        status: "modified",
+        additions: 56,
+        deletions: 1,
+        patch: makePatch(120, [
+          "          dest_abs = os.path.abspath(dest)",
+          "          with zipfile.ZipFile(archive) as zf:",
+          "              for info in zf.infolist():",
+          "                  target = os.path.abspath(os.path.join(dest_abs, info.filename))",
+          "                  if os.path.commonpath([dest_abs, target]) != dest_abs:",
+          '                      raise ValueError(f"unsafe zip member: {info.filename}")',
+          "                  with zf.open(info) as src, open(target, 'wb') as dst:",
+          "                      dst.write(src.read())",
+        ]),
+      },
+    ],
+    {
+      ruleFindings: [
+        { id: "ci-release", sensitivity: "high", question: "CI changed", paths: [".github/workflows/playwright-container-proof.yml"] },
+      ],
+    },
+  );
+  assert.equal(guardedUnzip.signals.some(s => s.id === "ssrf-path-traversal"), false);
+  assert.ok(guardedUnzip.riskScore >= 3 && guardedUnzip.riskScore <= 4, `expected 3-4/10, got ${guardedUnzip.riskScore}`);
+
+  // Trivial 1-line CI fix matching a high path rule stays calibrated at 3/10 LOW (not HIGH).
+  const trivialCi = analyzeDiff(
+    [
+      {
+        path: ".github/workflows/mcp-dist.yml",
+        status: "modified",
+        additions: 2,
+        deletions: 2,
+        patch: makePatch(40, ['          if [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]; then']),
+      },
+    ],
+    {
+      ruleFindings: [
+        { id: "ci-release", sensitivity: "high", question: "CI changed", paths: [".github/workflows/mcp-dist.yml"] },
+      ],
+    },
+  );
+  assert.equal(trivialCi.riskScore, 3);
+  assert.equal(trivialCi.tier, "low");
+
+  // Docker/config-only PR should not report missing tests.
+  const dockerOnly = analyzeDiff([
+    { path: "Dockerfile", status: "modified", additions: 8, deletions: 4 },
+    { path: "docker-compose.yml", status: "modified", additions: 5, deletions: 2 },
+  ]);
+  assert.equal(dockerOnly.blastRadius.testDelta, "n/a");
 });

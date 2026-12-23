@@ -1,6 +1,8 @@
 import type { Change, Finding, Sensitivity } from "./policy.js";
 
-export const HEURISTICS_VERSION = "3";
+export const HEURISTICS_VERSION = "4";
+export const RISK_MIN = 1;
+export const RISK_MAX = 10;
 
 const MAX_LINE_LENGTH = 500;
 const MAX_LINE_NUMBERS = 20;
@@ -170,6 +172,26 @@ function isDependencyManifest(filePath: string): boolean {
     name === "pyproject.toml" ||
     (name.startsWith("requirements") && name.endsWith(".txt"))
   );
+}
+
+function isConfigOnlyFile(filePath: string): boolean {
+  const normalized = normalizePath(filePath).toLowerCase();
+  const name = baseName(normalized);
+  if (
+    name === "dockerfile" ||
+    name.startsWith("dockerfile.") ||
+    name === ".dockerignore" ||
+    name === ".gitignore" ||
+    name === ".gitattributes" ||
+    name === ".editorconfig" ||
+    name.startsWith(".env") ||
+    name.startsWith("tsconfig") ||
+    name.startsWith("wrangler.")
+  ) {
+    return true;
+  }
+  const ext = extName(normalized);
+  return ext === ".json" || ext === ".jsonc" || ext === ".yml" || ext === ".yaml" || ext === ".toml" || ext === ".ini" || ext === ".cfg" || ext === ".conf";
 }
 
 const SAFE_EXEC_RECEIVERS = new Set([
@@ -374,6 +396,8 @@ const DESTRUCTIVE_DDL_RES: readonly RegExp[] = [
 
 const PATH_JOIN_INPUT_RE =
   /\bpath\.(?:join|resolve)\s*\([^)\n]{0,250}(?:\breq\.|\bparams\.|\bquery\.|\bbody\.|\buserInput\b|\bfilename\b)/i;
+const PATH_CONFINEMENT_GUARD_RE =
+  /\b(?:commonpath|OpenRoot|filepath\.Rel|path\.relative|realpath|Realpath|EvalSymlinks)\b|\.(?:startsWith|startswith)\s*\(|strings\.HasPrefix\s*\(/;
 const IMPORT_EXPORT_RE = /^\s*(?:import|export)\b/;
 const EGRESS_TRAVERSAL_RES: readonly RegExp[] = [
   /\bextractall\s*\(/,
@@ -544,12 +568,15 @@ function classifyLayer(filePath: string): string {
   return "core";
 }
 
+export function riskScoreToTier(score: number): Exclude<Sensitivity, "none"> {
+  if (score >= 9) return "critical";
+  if (score >= 7) return "high";
+  if (score >= 4) return "medium";
+  return "low";
+}
+
 function scoreToTier(score: number): Sensitivity {
-  if (score >= 80) return "critical";
-  if (score >= 60) return "high";
-  if (score >= 35) return "medium";
-  if (score >= 15) return "low";
-  return "none";
+  return riskScoreToTier(score);
 }
 
 export function highestTier(a: Sensitivity, b: Sensitivity): Sensitivity {
@@ -826,22 +853,138 @@ function collectRuledPaths(ruleFindings?: readonly Finding[]): Set<string> {
   return ruled;
 }
 
-function computeBlastRadiusBonus(
+function computeBlastRadiusPoints(
   blast: BlastRadius,
   nonTestNonDocLayerCount: number,
 ): number {
-  let bonus = 0;
-  if (blast.churn >= 500) bonus += 12;
-  else if (blast.churn >= 200) bonus += 8;
-  else if (blast.churn >= 50) bonus += 4;
+  let points = 0;
+  if (blast.churn >= 1000) points += 1.8;
+  else if (blast.churn >= 400) points += 1.3;
+  else if (blast.churn >= 150) points += 0.9;
+  else if (blast.churn >= 40) points += 0.5;
+  else if (blast.churn >= 15) points += 0.2;
 
-  if (blast.filesChanged >= 10) bonus += 6;
-  else if (blast.filesChanged >= 5) bonus += 3;
+  if (blast.filesChanged >= 25) points += 1.0;
+  else if (blast.filesChanged >= 10) points += 0.6;
+  else if (blast.filesChanged >= 5) points += 0.3;
 
-  if (nonTestNonDocLayerCount >= 2) bonus += 6;
-  if (blast.testDelta === "missing" && blast.churn >= 20) bonus += 6;
+  if (nonTestNonDocLayerCount >= 3) points += 0.8;
+  else if (nonTestNonDocLayerCount >= 2) points += 0.4;
 
-  return bonus;
+  if (blast.testDelta === "missing" && blast.churn >= 20) points += 0.6;
+  else if (blast.testDelta === "present" && blast.churn >= 20) points -= 0.4;
+
+  return points;
+}
+
+function computeSignalPoints(
+  signals: readonly HeuristicSignal[],
+  testsOnly: boolean,
+): { points: number; hasCritical: boolean; hasHigh: boolean; dampenedCount: number } {
+  const counts: Record<Exclude<Sensitivity, "none">, number> = {
+    critical: 0,
+    high: 0,
+    medium: 0,
+    low: 0,
+  };
+  let points = 0;
+  let dampenedCount = 0;
+
+  for (const signal of signals) {
+    const seen = counts[signal.severity];
+    counts[signal.severity] = seen + 1;
+    let delta: number;
+    switch (signal.severity) {
+      case "critical":
+        delta = seen === 0 ? 7.8 : 0.8;
+        break;
+      case "high":
+        delta = seen === 0 ? 5.4 : 1.0;
+        break;
+      case "medium":
+        delta = seen === 0 ? 2.4 : 0.6;
+        break;
+      case "low":
+        delta = seen === 0 ? 1.2 : 0.4;
+        break;
+    }
+    if (testsOnly && signal.severity !== "critical") {
+      points += delta * 0.3;
+      dampenedCount += 1;
+    } else {
+      points += delta;
+    }
+  }
+
+  return {
+    points,
+    hasCritical: counts.critical > 0,
+    hasHigh: counts.high > 0,
+    dampenedCount,
+  };
+}
+
+function computePathRulePoints(
+  ruleFindings: readonly Finding[] | undefined,
+  blast: BlastRadius,
+  signalCount: number,
+  testsOnly: boolean,
+): { points: number; nonTestRuleCount: number; testOnlyRuleDampened: boolean } {
+  if (!ruleFindings || ruleFindings.length === 0) {
+    return { points: 0, nonTestRuleCount: 0, testOnlyRuleDampened: false };
+  }
+
+  let maxSens: Sensitivity = "none";
+  let nonTestRuleCount = 0;
+
+  for (const finding of ruleFindings) {
+    const hasNonTestPath = finding.paths.some(p => !isTestFile(normalizePath(p)));
+    if (!hasNonTestPath) continue;
+    nonTestRuleCount += 1;
+    maxSens = highestTier(maxSens, finding.sensitivity ?? "medium");
+  }
+
+  if (nonTestRuleCount === 0) {
+    return { points: testsOnly ? 0.1 : 0.4, nonTestRuleCount: 0, testOnlyRuleDampened: true };
+  }
+
+  let base: number;
+  switch (maxSens) {
+    case "critical":
+      base = 2.8;
+      break;
+    case "high":
+      base = 1.8;
+      break;
+    case "medium":
+      base = 1.0;
+      break;
+    default:
+      base = 0.5;
+      break;
+  }
+
+  if (nonTestRuleCount >= 3) base += 1.0;
+  else if (nonTestRuleCount === 2) base += 0.6;
+
+  // Dampen trivial 1-2 file edits on sensitive paths when no dangerous diff heuristics fired.
+  if (signalCount === 0 && blast.churn <= 15 && blast.filesChanged <= 2) {
+    base *= 0.7;
+  }
+
+  // Substantial production edits on critical paths (auth, webhooks, permissions) carry elevated risk.
+  if (
+    maxSens === "critical" &&
+    (blast.churn >= 80 || (blast.testDelta === "missing" && blast.churn >= 30))
+  ) {
+    base += 1.2;
+  }
+
+  if (testsOnly) {
+    base *= 0.25;
+  }
+
+  return { points: base, nonTestRuleCount, testOnlyRuleDampened: false };
 }
 
 export function analyzeDiff(
@@ -879,7 +1022,14 @@ export function analyzeDiff(
 
     if (docFile) docsCount += 1;
     if (testFile) testsChanged += 1;
-    if (!docFile && !testFile && !workflowFile && !excludedFromChurn && !isDependencyManifest(normalized)) {
+    if (
+      !docFile &&
+      !testFile &&
+      !workflowFile &&
+      !excludedFromChurn &&
+      !isDependencyManifest(normalized) &&
+      !isConfigOnlyFile(normalized)
+    ) {
       prodCodeCount += 1;
     }
     if (change.status === "renamed" || change.previousPath !== undefined) renamedCount += 1;
@@ -910,6 +1060,7 @@ export function analyzeDiff(
         let prevPermissionsIndent = -1;
         let corsWildcardLines: number[] = [];
         let hunkHasCorsCredentials = false;
+        const hunkHasPathGuard = PATH_CONFINEMENT_GUARD_RE.test(hunk.content);
 
         const hunkLines = hunk.content.length > 0 ? hunk.content.split("\n") : [];
 
@@ -1053,7 +1204,7 @@ export function analyzeDiff(
 
           const isImportExport = IMPORT_EXPORT_RE.test(body);
           if (
-            PATH_JOIN_INPUT_RE.test(body) ||
+            (!hunkHasPathGuard && PATH_JOIN_INPUT_RE.test(body)) ||
             (!testFile && !isImportExport && body.includes("../../")) ||
             EGRESS_TRAVERSAL_RES.some(re => re.test(body))
           ) {
@@ -1151,64 +1302,78 @@ export function analyzeDiff(
   const dampening: string[] = [];
   let suppressedFindingsCount = 0;
 
-  let riskScore = 0;
-  let tier: Sensitivity = "none";
+  let riskScore = RISK_MIN;
+  let tier: Sensitivity = "low";
 
   if (commentsOnly) {
     suppressedFindingsCount = signals.length + (options?.ruleFindings?.length ?? 0);
     signals = [];
-    riskScore = 0;
-    tier = "none";
+    riskScore = RISK_MIN;
+    tier = "low";
     dampening.push("comments_only_dampened");
   } else if (docsOnly && !hasDocsGuarantee) {
     suppressedFindingsCount = signals.length + (options?.ruleFindings?.length ?? 0);
     signals = [];
-    riskScore = 0;
-    tier = "none";
+    riskScore = RISK_MIN;
+    tier = "low";
     dampening.push("docs_only_dampened");
   } else {
-    const bonus = computeBlastRadiusBonus(blastRadius, nonTestNonDocLayers.length);
+    const blastPoints = computeBlastRadiusPoints(blastRadius, nonTestNonDocLayers.length);
+    const sigEval = computeSignalPoints(signals, testsOnly);
+    const ruleEval = computePathRulePoints(
+      options?.ruleFindings,
+      blastRadius,
+      signals.length,
+      testsOnly,
+    );
+
     if (testsOnly) {
-      let weightedSum = 0;
-      for (const signal of signals) {
-        if (signal.severity === "critical") {
-          weightedSum += signal.weight;
-        } else {
-          weightedSum += signal.weight * 0.3;
-          suppressedFindingsCount += 1;
-        }
-      }
-      weightedSum += bonus * 0.3;
-      riskScore = Math.min(100, Math.round(weightedSum));
+      suppressedFindingsCount += sigEval.dampenedCount;
       dampening.push("tests_only_dampened");
-    } else {
-      let weightedSum = bonus;
-      let hasCritical = false;
-      let hasHigh = false;
-      for (const signal of signals) {
-        weightedSum += signal.weight;
-        if (signal.severity === "critical") hasCritical = true;
-        if (signal.severity === "high") hasHigh = true;
-      }
-      riskScore = Math.min(100, Math.round(weightedSum));
-      if (hasCritical && riskScore < 80) riskScore = 80;
-      else if (hasHigh && riskScore < 60) riskScore = 60;
     }
+    if (ruleEval.testOnlyRuleDampened) {
+      dampening.push("test_path_rule_dampened");
+    }
+
+    const scaledBlast = testsOnly ? Math.max(0, blastPoints) * 0.3 : blastPoints;
+    let raw = RISK_MIN + sigEval.points + ruleEval.points + scaledBlast;
+
+    if (!testsOnly && sigEval.hasCritical) {
+      raw = Math.max(raw, 9.0);
+    } else if (!testsOnly && sigEval.hasHigh) {
+      raw = Math.max(raw, 7.0);
+    } else if (!testsOnly && ruleEval.nonTestRuleCount > 0) {
+      raw = Math.max(raw, 3.0);
+    }
+
+    // Routine unflagged refactors without rules or diff heuristics should not jump into HIGH.
+    if (signals.length === 0 && ruleEval.nonTestRuleCount === 0) {
+      raw = Math.min(raw, 6.0);
+    }
+
+    riskScore = Math.max(RISK_MIN, Math.min(RISK_MAX, Math.round(raw)));
     tier = scoreToTier(riskScore);
   }
 
   const escalationReasons: string[] = [];
   if (!commentsOnly && !(docsOnly && !hasDocsGuarantee)) {
-    if (riskScore >= 20 && riskScore <= 64) {
+    if (riskScore >= 4 && riskScore <= 6) {
       escalationReasons.push("ambiguous_risk_band");
     }
 
     const ruledPaths = collectRuledPaths(options?.ruleFindings);
     const hasUnruledProdCode = sortedChanges.some(change => {
       const normalized = normalizePath(change.path);
-      return !isDocFile(normalized) && !isTestFile(normalized) && !ruledPaths.has(normalized);
+      return (
+        !isDocFile(normalized) &&
+        !isTestFile(normalized) &&
+        !isConfigOnlyFile(normalized) &&
+        !isDependencyManifest(normalized) &&
+        !isLockfile(normalized) &&
+        !ruledPaths.has(normalized)
+      );
     });
-    if (hasUnruledProdCode && riskScore >= 15) {
+    if (hasUnruledProdCode && riskScore >= 3) {
       escalationReasons.push("unruled_code_risk");
     }
 

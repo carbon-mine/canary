@@ -243,28 +243,53 @@ test("renderBannerSvg renders unified 640x112 animated hero banner across all st
   assert.match(firstQuiet, /CHECKED/);
 });
 
-test("renderStatusCardSvg renders full-width 500x122 card with radial risk gauge and no bird stage", () => {
-  const svg = renderStatusCardSvg({
+test("renderStatusCardSvg renders full-width 500x122 card with unified 1-10 radial risk gauge and no bird stage", () => {
+  const high = renderStatusCardSvg({
     state: "flagged",
     sensitivity: "high",
     readiness: "needs-review",
     findingsCount: 2,
-    riskScore: 100,
+    riskScore: 8,
   });
-  assert.ok(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg" width="500" height="122" viewBox="0 0 500 122"'));
-  assert.ok(svg.endsWith("</svg>"));
-  assert.doesNotMatch(svg, /class="stage"|<script|<foreignObject|owner review/i);
-  assert.match(svg, /stroke-dasharray=/);
-  assert.match(svg, />100</);
-  assert.match(svg, /\/100/);
-  assert.match(svg, /font-size="16"/);
-  assert.match(svg, /NEEDS REVIEW \(2\)/);
-  assertValidTagStructure(svg);
+  assert.ok(high.startsWith('<svg xmlns="http://www.w3.org/2000/svg" width="500" height="122" viewBox="0 0 500 122"'));
+  assert.ok(high.endsWith("</svg>"));
+  assert.doesNotMatch(high, /class="stage"|<script|<foreignObject|owner review/i);
+  assert.doesNotMatch(high, />SENSITIVITY</, "unified card must not show dual SENSITIVITY label");
+  assert.match(high, />RISK</);
+  assert.match(high, /stroke-dasharray=/);
+  assert.match(high, />8</);
+  assert.match(high, /\/10/);
+  assert.match(high, />HIGH</);
+  assert.match(high, /font-size="16"/);
+  assert.match(high, /NEEDS REVIEW \(2\)/);
+  assertValidTagStructure(high);
 
-  // risk=0 must not render a stray round-linecap arc dot at 12 o'clock.
-  const zero = renderStatusCardSvg({ state: "cleared", sensitivity: "none", readiness: "ready", riskScore: 0 });
-  assert.doesNotMatch(zero, /class="risk-arc"/);
-  assertValidTagStructure(zero);
+  // Moderate flagged PR uses calm REVIEW (N) pill and MEDIUM tier consistently.
+  const med = renderStatusCardSvg({
+    state: "flagged",
+    sensitivity: "medium",
+    readiness: "needs-review",
+    findingsCount: 1,
+    riskScore: 4,
+  });
+  assert.match(med, />4</);
+  assert.match(med, />MEDIUM</);
+  assert.match(med, /REVIEW \(1\)/);
+  assert.doesNotMatch(med, /NEEDS REVIEW/);
+  assertValidTagStructure(med);
+
+  // Draft card renders PAUSED without a radial risk arc.
+  const draft = renderStatusCardSvg({ state: "draft", sensitivity: "none", readiness: "draft", riskScore: 1 });
+  assert.doesNotMatch(draft, /class="risk-arc"/);
+  assert.match(draft, />PAUSED</);
+  assertValidTagStructure(draft);
+
+  // Cleared card renders 1/10 LOW in green with READY.
+  const cleared = renderStatusCardSvg({ state: "cleared", sensitivity: "low", readiness: "ready", riskScore: 1 });
+  assert.match(cleared, />1</);
+  assert.match(cleared, />LOW</);
+  assert.match(cleared, />READY</);
+  assertValidTagStructure(cleared);
 });
 
 test("renderPerchSvg renders panoramic 500x84 animated perch strip across all states", () => {
