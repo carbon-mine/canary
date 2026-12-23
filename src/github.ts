@@ -325,6 +325,11 @@ export async function assessPull(input: {
       testDelta: heuristics.blastRadius.testDelta,
     } : {}),
     ...(decision ? { modelStatus: decision.model.status, modelChoice: decision.model.choice } : {}),
-    ...(advisory ? { advisoryStatus: advisory.status, advisorySource: advisory.source } : {}),
+    ...(advisory ? {
+      advisoryStatus: advisory.status,
+      advisorySource: advisory.source,
+      ...(advisory.model ? { advisoryModel: advisory.model } : {}),
+      ...(advisory.detail ? { advisoryDetail: advisory.detail } : {}),
+    } : {}),
   };
 }

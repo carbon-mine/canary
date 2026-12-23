@@ -253,5 +253,5 @@ test("generateVerboseAdvisory invokes Workers AI with default model and falls ba
     changes: [{ path: ".github/workflows/ci.yml", status: "modified", additions: 4, deletions: 1 }],
   });
   assert.match(det.whatChanged, /\+4\/-1/);
-  assert.equal(det.fileNotes?.[".github/workflows/ci.yml"], "Modified (+4/-1)");
+  assert.equal(det.fileNotes, undefined);
 });

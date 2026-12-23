@@ -154,19 +154,6 @@ function isTestPath(path: string): boolean {
   );
 }
 
-function describeDeterministicFileNote(change: DiffChange): string {
-  const status = change.status ?? "modified";
-  const hasStats = typeof change.additions === "number" || typeof change.deletions === "number";
-  const delta = hasStats ? ` (+${change.additions ?? 0}/-${change.deletions ?? 0})` : "";
-  if (status === "added") return `New file${delta}`;
-  if (status === "removed") return `Removed${delta}`;
-  if (status === "renamed" && change.previousPath) {
-    const prevName = change.previousPath.split("/").pop() ?? change.previousPath;
-    return `Renamed from ${prevName}${delta}`;
-  }
-  return `Modified${delta}`;
-}
-
 /** Deterministic file-aware fallback explaining what changed, why it matters, and what to check without duplicating rule copy verbatim. */
 export function buildDeterministicAdvisory(input: {
   ruleFindings: readonly Finding[];
@@ -180,7 +167,6 @@ export function buildDeterministicAdvisory(input: {
   const riskTier = riskScoreToTier(riskScore).toUpperCase();
   const categories = new Set<string>();
   const checks: string[] = [];
-  const fileNotes: Record<string, string> = {};
 
   const changes = input.changes ?? [];
   const orderedChanges = [...changes].sort((a, b) => {
@@ -190,10 +176,6 @@ export function buildDeterministicAdvisory(input: {
     const churnB = (b.additions ?? 0) + (b.deletions ?? 0);
     return churnB - churnA || a.path.localeCompare(b.path);
   });
-
-  for (const change of orderedChanges.slice(0, MAX_FILE_NOTES)) {
-    fileNotes[change.path] = sanitizeProse(describeDeterministicFileNote(change), MAX_FILE_NOTE_LEN, false);
-  }
 
   for (const signal of heuristics.signals) {
     categories.add(signal.category);
@@ -279,7 +261,6 @@ export function buildDeterministicAdvisory(input: {
     whatChanged,
     whyItMatters,
     checks,
-    ...(Object.keys(fileNotes).length > 0 ? { fileNotes } : {}),
   };
 }
 

@@ -5,7 +5,7 @@ Sensitive paths changed — verify the flagged areas below before merging.
 
 <img src="https://carbon-mine-canary.naphadeatharv.workers.dev/art/perch.svg?state=flagged&sensitivity=medium" alt="canary perch animation: flagged" width="500" />
 
-#### `HIGH` · CI, deployment & dependencies changed
+#### CI, deployment & dependencies changed
 > Verify required checks, pinned dependencies, and Worker bindings stay intact.
 
 | File | Inspect |

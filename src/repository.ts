@@ -395,6 +395,8 @@ export class RepositoryReview extends DurableObject<Env> {
               modelStatus: result.modelStatus,
               advisoryStatus: result.advisoryStatus,
               advisorySource: result.advisorySource,
+              advisoryModel: result.advisoryModel,
+              advisoryDetail: result.advisoryDetail,
             }));
           }
         }
