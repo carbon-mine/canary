@@ -122,19 +122,25 @@ test("Clef only reports a known choice, valid hunk IDs, and attributable usage",
     /Unknown Clef evidence ID: h99/,
   );
 
-  // Missing or empty evidence_ids for owner choice when validHunkIds is provided
-  assert.throws(
-    () => clefResult({
+  // Official @cf/cloudflare/clef-2 choice schema omits evidence_ids and returns confidence.
+  assert.deepEqual(
+    clefResult({
       ...ownerOutput,
       answers: {
         owner_review: {
           type: "choice",
           choice: "owner",
-          probabilities: { owner: 0.91 },
+          probabilities: { owner: 0.91, routine: 0.09 },
+          confidence: 0.88,
         },
       },
     }, ["h1"]),
-    /Missing Clef evidence IDs/,
+    {
+      choice: "owner",
+      probability: 0.91,
+      confidence: 0.88,
+      inputTokens: 300,
+    },
   );
 
   // Malformed evidence_ids

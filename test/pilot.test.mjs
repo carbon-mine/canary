@@ -97,6 +97,30 @@ test("alwaysComment posts honest Checked notice on quiet PRs and Paused notice o
   assert.match(draft, /\/art\/perch\.svg\?state=draft&sensitivity=none/);
 });
 
+test("compact hunk IDs and decision model confidence render cleanly", () => {
+  const body = renderComment({
+    ...commentArgs,
+    findings: evaluate([{ path: ".github/workflows/ci.yml" }]),
+    advisory: {
+      status: "generated",
+      source: "llm",
+      whatChanged: "Updated workflow timeout.",
+      whyItMatters: "Prevents hung CI jobs from holding runners.",
+      checks: ["Confirm timeout covers worst-case test runs."],
+      citedHunkIds: ["h1", "h2", "h3", "h4", "h5", "h6", "h7"],
+    },
+    decision: {
+      escalated: true,
+      effectiveSensitivity: "high",
+      combined: { action: "flag_rules", reasons: ["explicit_rule_match"], unresolvedPriorSemantic: false },
+      model: { status: "completed", choice: "owner", probability: 0.91, confidence: 0.88 },
+    },
+  }, false);
+  assert.match(body, /evidence `h1`, `h2`, `h3`, `h4` \+3 more/);
+  assert.match(body, /Flagged for maintainer review \(88% confidence\)/);
+  assert.doesNotMatch(body, /`h7`/);
+});
+
 test("webhook verification fails on a changed payload and unknown scope", async () => {
   const text = '{"example":true}';
   const secret = "test fixture";

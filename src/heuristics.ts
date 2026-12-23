@@ -1,6 +1,6 @@
 import type { Change, Finding, Sensitivity } from "./policy.js";
 
-export const HEURISTICS_VERSION = "1";
+export const HEURISTICS_VERSION = "2";
 
 const MAX_LINE_LENGTH = 500;
 const MAX_LINE_NUMBERS = 20;
@@ -295,7 +295,7 @@ const SIGNAL_DEFS: Record<string, SignalMeta> = {
     severity: "low",
     weight: 12,
     title: "Documentation changes security, guarantee, or compliance language",
-    action: "Have an owner confirm updated security, compliance, or SLA statements remain accurate.",
+    action: "Have a maintainer confirm updated security, compliance, or SLA statements remain accurate.",
   },
 };
 
@@ -848,6 +848,7 @@ export function analyzeDiff(
   let nonDocDeletions = 0;
   let testsChanged = 0;
   let docsCount = 0;
+  let prodCodeCount = 0;
   let commentOnlyFiles = 0;
 
   for (const change of sortedChanges) {
@@ -864,6 +865,7 @@ export function analyzeDiff(
 
     if (docFile) docsCount += 1;
     if (testFile) testsChanged += 1;
+    if (!docFile && !testFile && !workflowFile && !excludedFromChurn) prodCodeCount += 1;
     if (change.status === "renamed" || change.previousPath !== undefined) renamedCount += 1;
     if (change.status === "removed") {
       deletedCount += 1;
@@ -1036,7 +1038,7 @@ export function analyzeDiff(
           const isImportExport = IMPORT_EXPORT_RE.test(body);
           if (
             PATH_JOIN_INPUT_RE.test(body) ||
-            (!isImportExport && body.includes("../../")) ||
+            (!testFile && !isImportExport && body.includes("../../")) ||
             EGRESS_TRAVERSAL_RES.some(re => re.test(body))
           ) {
             recordSignal(signalMap, "ssrf-path-traversal", filePath, lineNumber);
@@ -1092,7 +1094,7 @@ export function analyzeDiff(
   const nonDocNonTestCount = filesChanged - docsCount - testsChanged;
 
   const testDelta: BlastRadius["testDelta"] =
-    filesChanged === 0 || docsOnly || (nonDocNonTestCount === 0 && testsChanged === 0)
+    filesChanged === 0 || docsOnly || (prodCodeCount === 0 && testsChanged === 0)
       ? "n/a"
       : testsOnly
         ? "test-only"

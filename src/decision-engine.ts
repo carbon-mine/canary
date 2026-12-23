@@ -67,6 +67,7 @@ export type HybridModelOutcome = {
   status: HybridModelStatus;
   choice?: "owner" | "routine" | "unknown";
   probability?: number;
+  confidence?: number;
   evidenceIds?: string[];
   coverage?: "complete" | "partial";
   omittedHunkIds?: string[];
@@ -565,6 +566,7 @@ export async function runHybridAssessment(
       status: "completed",
       choice: parsed.choice,
       probability: parsed.probability,
+      ...(parsed.confidence !== undefined ? { confidence: parsed.confidence } : {}),
       ...(parsed.evidenceIds !== undefined ? { evidenceIds: parsed.evidenceIds } : {}),
       coverage,
       ...omittedField,

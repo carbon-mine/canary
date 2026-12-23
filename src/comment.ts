@@ -128,7 +128,7 @@ function formatBlastRadius(heuristics: HeuristicAnalysis): string {
   if (br.codeAdditions > 0 || br.codeDeletions > 0) {
     parts.push("`+" + br.codeAdditions + "/-" + br.codeDeletions + "` code lines");
   }
-  if (br.testDelta === "missing") parts.push("Tests: **none**");
+  if (br.testDelta === "missing") parts.push("Tests: not updated");
   else if (br.testDelta === "present") parts.push("Tests: updated");
   else if (br.testDelta === "test-only") parts.push("Tests only");
   if (br.patchCoverage === "partial") parts.push("Diff: partial");
@@ -136,18 +136,28 @@ function formatBlastRadius(heuristics: HeuristicAnalysis): string {
   return parts.join(" · ");
 }
 
+function formatHunkIds(ids: readonly string[] | undefined): string {
+  if (!ids || ids.length === 0) return "";
+  const shown = ids.slice(0, 4).map(id => "`" + safeText(id) + "`").join(", ");
+  return ids.length > 4 ? shown + " +" + (ids.length - 4) + " more" : shown;
+}
+
 function renderDecisionNote(decision: HybridAssessment): string | undefined {
   const { model, combined } = decision;
   if (model.status === "completed") {
-    const refs = model.evidenceIds?.length ? " (" + model.evidenceIds.map(id => "`" + safeText(id) + "`").join(", ") + ")" : "";
+    const score = typeof model.confidence === "number" ? model.confidence : model.probability;
+    const pct = typeof score === "number" ? Math.round(score * 100) + "% confidence" : "";
+    const hunkText = formatHunkIds(model.evidenceIds);
+    const details = [pct, hunkText ? "evidence " + hunkText : ""].filter(Boolean).join(" · ");
+    const suffix = details ? " (" + details + ")" : "";
     if (model.choice === "owner") {
-      return "> **Decision model:** Flagged for maintainer review" + refs + (model.coverage === "partial" ? " · partial diff coverage." : ".");
+      return "> **Decision model:** Flagged for maintainer review" + suffix + (model.coverage === "partial" ? " · partial diff coverage." : ".");
     }
     if (model.choice === "unknown") {
-      return "> **Decision model:** Inconclusive — inspect the diff manually" + refs + ".";
+      return "> **Decision model:** Inconclusive — inspect the diff manually" + suffix + ".";
     }
     if (decision.escalated && combined.action !== "silent") {
-      return "> **Decision model:** Rated routine, but explicit rules or high-risk heuristics remain active.";
+      return "> **Decision model:** Rated routine" + suffix + ", but explicit rules or high-risk heuristics remain active.";
     }
     return undefined;
   }
@@ -274,8 +284,9 @@ export function renderComment(input: {
   }
 
   if (!input.draft && advisory && advisory.source !== "none" && advisory.whatChanged && advisory.checks.length > 0) {
+    const cited = formatHunkIds(advisory.citedHunkIds);
     const provenance = advisory.source === "llm"
-      ? "AI-assisted summary" + (advisory.citedHunkIds?.length ? " · evidence " + advisory.citedHunkIds.map(id => "`" + safeText(id) + "`").join(", ") : "")
+      ? "AI-assisted summary" + (cited ? " · evidence " + cited : "")
       : "Rule & heuristic summary";
     lines.push(
       "",
