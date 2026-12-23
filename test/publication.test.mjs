@@ -28,6 +28,7 @@ function simulate(t, scenario) {
     }
     if (pathname.endsWith("/pulls/42")) return Response.json(pr);
     if (pathname.endsWith("/files")) return Response.json([{ filename: "src/policy.ts" }]);
+    if (pathname.endsWith("/collaborators")) return Response.json([]);
     if (pathname.endsWith("/issues/42/comments")) return Response.json(storedComment ? [storedComment] : []);
     if (pathname.endsWith("/issues/comments/123")) return Response.json(
       scenario === "wrong-parent" ? {

@@ -194,6 +194,8 @@ export class RepositoryReview extends DurableObject<Env> {
             commentId: job.comment ?? undefined, current,
             artBaseUrl: this.env.CANARY_ART_BASE_URL,
             plain: this.env.CANARY_PLAIN_COMMENTS === "1",
+            configuredMaintainers: scope.maintainers,
+            tagMaintainers: scope.tagMaintainers,
           });
           if (!sameAccess()) return;
           if (result.commentId) this.sql.exec("UPDATE jobs SET comment=? WHERE pr=?", result.commentId, job.pr);
@@ -210,6 +212,7 @@ export class RepositoryReview extends DurableObject<Env> {
               pr: job.pr, head: result.head, base: result.base, mode, draft: result.draft,
               filesRead: result.filesRead, filesExpected: result.filesExpected, elapsedMs: Date.now() - started,
               rules: result.findings?.map(finding => finding.id), complete: result.complete,
+              authorTrusted: result.authorTrusted, maintainersCount: result.maintainersCount,
             }));
           }
         }

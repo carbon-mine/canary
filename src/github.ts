@@ -1,5 +1,8 @@
 import { evaluate, type Change, type Rule } from "./policy.js";
 import { marker, renderComment } from "./comment.js";
+import {
+  isTrustedAuthor, maintainersToTag, resolveTrustedMaintainers, type Collaborator,
+} from "./maintainers.js";
 
 export type Credentials = {
   APP_ID?: string;
@@ -72,13 +75,15 @@ export async function installationToken(env: Credentials, installation: number, 
   if (!env.APP_ID || !env.APP_KEY) throw new Error("GitHub App credentials are unset");
   const jwt = await appJwt(env.APP_ID, env.APP_KEY);
   const { data } = await github<{ token: string }>("/app/installations/" + installation + "/access_tokens",
-    jwt, "POST", { repository_ids: [repoId], permissions: { pull_requests: access } });
+    jwt, "POST", { repository_ids: [repoId], permissions: { pull_requests: access, metadata: "read" } });
   return data.token;
 }
 
 export type Pull = {
   number: number; state: string; draft: boolean; changed_files: number;
   head: { sha: string }; base: { sha: string; ref: string };
+  user?: { login?: string; type?: string };
+  author_association?: string;
 };
 
 type File = { filename: string; previous_filename?: string; status?: string };
@@ -134,11 +139,29 @@ async function findComment(repoPath: string, path: string, token: string,
   throw new Error("Comment inventory incomplete");
 }
 
+async function listMaintainers(repoPath: string, token: string, configured?: readonly string[]): Promise<string[]> {
+  let collaborators: Collaborator[] = [];
+  try {
+    for (let page = 1; page <= 5; page++) {
+      const result = await github<Collaborator[]>(repoPath + "/collaborators?per_page=100&page=" + page, token);
+      collaborators.push(...result.data);
+      if (!result.next) break;
+    }
+  } catch (error) {
+    // Gracefully fall back to configured maintainers when token lacks collaborator read access.
+    if (!(error instanceof GitHubError) || (error.status !== 403 && error.status !== 404)) throw error;
+    collaborators = [];
+  }
+  return resolveTrustedMaintainers({ collaborators, configured });
+}
+
 export async function assessPull(input: {
   repository: string; policy: readonly Rule[];
   token: string; number: number; mode: "comments" | "shadow";
   slug?: string; appId?: string; commentId?: number;
   artBaseUrl?: string; plain?: boolean;
+  configuredMaintainers?: readonly string[];
+  tagMaintainers?: boolean;
   current: () => boolean;
 }) {
   const { token, number, repository } = input;
@@ -153,6 +176,18 @@ export async function assessPull(input: {
   const { files, truncated } = inventory;
   const findings = evaluate(files, input.policy);
   const complete = !truncated && new Set(files.map(file => file.path)).size === pr.changed_files;
+  const authorLogin = pr.user?.login;
+  const trustedMaintainers = !pr.draft && (findings.length > 0 || input.mode === "shadow")
+    ? await listMaintainers(repoPath, token, input.configuredMaintainers)
+    : resolveTrustedMaintainers({ configured: input.configuredMaintainers });
+  const authorTrusted = isTrustedAuthor(authorLogin, trustedMaintainers);
+  const taggedMaintainers = findings.length > 0 && !pr.draft
+    ? maintainersToTag({
+      trustedMaintainers,
+      authorLogin,
+      enabled: input.tagMaintainers !== false,
+    })
+    : [];
   let commentId = input.commentId;
   const comment = input.mode === "comments" && input.slug
     ? await findComment(repoPath, comments, token, { slug: input.slug, appId: input.appId }, commentId)
@@ -163,7 +198,11 @@ export async function assessPull(input: {
     const body = renderComment({ repository, pr: number, head: pr.head.sha,
       base: pr.base.sha, findings, complete, draft: pr.draft,
       filesRead: files.length, filesExpected: pr.changed_files,
-      artBaseUrl: input.artBaseUrl, plain: input.plain }, Boolean(comment));
+      artBaseUrl: input.artBaseUrl, plain: input.plain,
+      maintainers: taggedMaintainers,
+      authorTrusted,
+      authorLogin,
+    }, Boolean(comment));
     if (body && body !== comment?.body) {
       const target = comment ? repoPath + "/issues/comments/" + comment.id : comments;
       const { data } = await github<Comment>(target, token, comment ? "PATCH" : "POST", { body });
@@ -174,6 +213,9 @@ export async function assessPull(input: {
       commentId = comment.id;
     }
   }
-  return { head: pr.head.sha, base: pr.base.sha, draft: pr.draft, filesRead: files.length,
-    filesExpected: pr.changed_files, findings, complete, commentId, closed: false };
+  return {
+    head: pr.head.sha, base: pr.base.sha, draft: pr.draft, filesRead: files.length,
+    filesExpected: pr.changed_files, findings, complete, commentId, closed: false,
+    authorTrusted, maintainersCount: trustedMaintainers.length,
+  };
 }

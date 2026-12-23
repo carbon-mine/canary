@@ -110,6 +110,7 @@ test("GitHub assessment suppresses stale writes and updates one app-owned commen
       return Response.json(advanced && pullReads === 2 ? { ...pr, draft: true } : pr);
     }
     if (u.pathname.endsWith("/files")) return Response.json([{ filename: ".github/workflows/ci.yml" }]);
+    if (u.pathname.endsWith("/collaborators")) return Response.json([]);
     if (u.pathname.endsWith("/issues/42/comments")) return Response.json([
       { id: 5, user: { login: "contributor", type: "User" }, body: marker },
       ...(appComment ? [appComment] : []),
