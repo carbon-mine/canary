@@ -23,6 +23,10 @@ test("Markdown replay emits the same advisory as the Worker or stays silent", ()
   assert.equal(flagged.replaceAll("\r\n", "\n"), read("test/fixtures/flagged.expected.md"));
   const quiet = execFileSync(process.execPath, [...common, "test/fixtures/quiet.json", ...options], { encoding: "utf8" });
   assert.equal(quiet, "");
+  const plain = execFileSync(process.execPath, [...common, "test/fixtures/flagged.json", ...options, "--plain"], { encoding: "utf8" });
+  assert.match(plain, /\[###\.\] HIGH/);
+  assert.match(plain, /```text/);
+  assert.doesNotMatch(plain, /<img /);
 });
 
 test("malformed evidence reports the specific field and exits nonzero", () => {

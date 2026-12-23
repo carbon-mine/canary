@@ -23,13 +23,24 @@ test("policy matches either path of a rename and deduplicates paths", () => {
 
 test("comment states and filenames cannot inject a mention or HTML", () => {
   assert.equal(renderComment({ ...commentArgs, findings: [] }, false), undefined);
-  assert.match(renderComment({ ...commentArgs, findings: [] }, true), /Earlier flag cleared/);
-  assert.match(renderComment({ ...commentArgs, findings: [], complete: false }, true), /Assessment incomplete/);
-  assert.match(renderComment({ ...commentArgs, findings: [], draft: true }, true), /paused for draft/);
+  assert.match(renderComment({ ...commentArgs, findings: [] }, true), /Cleared/);
+  assert.match(renderComment({ ...commentArgs, findings: [] }, true), /All clear/);
+  assert.match(renderComment({ ...commentArgs, findings: [], complete: false, filesRead: 1, filesExpected: 2 }, true), /Incomplete check/);
+  assert.match(renderComment({ ...commentArgs, findings: [], complete: false, filesRead: 1, filesExpected: 2 }, true), /1 of 2 files/);
+  assert.match(renderComment({ ...commentArgs, findings: [], draft: true }, true), /Paused \(draft\)/);
   const body = renderComment({ ...commentArgs, findings:
     evaluate([{ path: ".github/workflows/<a>@team.yml" }]) }, false);
   assert.ok(body.startsWith(marker));
+  assert.match(body, /\/art\/status\.svg\?sensitivity=high&readiness=needs-review/);
+  assert.match(body, /\/art\/canary\/flagged\.svg\?sensitivity=high/);
   assert.doesNotMatch(body, /<a>|@team/);
+  assert.doesNotMatch(body, /panel-canary|canary-panel|carbon-canary/i);
+  const plain = renderComment({ ...commentArgs, plain: true, findings:
+    evaluate([{ path: ".github/workflows/ci.yml" }]) }, false);
+  assert.match(plain, /\[###\.\] HIGH/);
+  assert.match(plain, /NEEDS REVIEW/);
+  assert.match(plain, /```text/);
+  assert.doesNotMatch(plain, /<img /);
 });
 
 test("Panel guidance requires a complete first assessment with a grounded match", () => {
@@ -38,7 +49,8 @@ test("Panel guidance requires a complete first assessment with a grounded match"
   assert.equal(renderComment({ ...panel, complete: false }, false), undefined);
   assert.equal(renderComment({ ...panel, findings: [] }, false), undefined);
   assert.match(renderComment(panel, false), /GitHub branch rules and checks govern merging/);
-  assert.match(renderComment({ ...panel, findings: [] }, true), /Earlier flag cleared/);
+  assert.match(renderComment({ ...panel, findings: [] }, true), /Cleared/);
+  assert.doesNotMatch(renderComment(panel, false), /panel-canary|canary-panel|carbon-canary/i);
 });
 
 test("webhook verification fails on a changed payload and unknown scope", async () => {
@@ -50,7 +62,8 @@ test("webhook verification fails on a changed payload and unknown scope", async 
   const payload = { installation: { id: 12 }, repository: { id: 34, full_name: "carbon-mine/canary" },
     action: "synchronize", number: 42 };
   const scope = { repositoryId: 34, installationId: 12, fullName: "carbon-mine/canary" };
-  assert.deepEqual(deliveryTarget("pull_request", payload, scope), { pr: 42 });
+  assert.deepEqual(deliveryTarget("pull_request", payload, scope), { pr: 42, immediate: false });
+  assert.deepEqual(deliveryTarget("pull_request", { ...payload, action: "opened" }, scope), { pr: 42, immediate: true });
   assert.equal(deliveryTarget("pull_request", payload, { ...scope, installationId: 13 }), undefined);
   assert.equal(deliveryTarget("issue_comment", payload, scope), undefined);
   assert.equal(deliveryTarget("pull_request", null, scope), undefined);

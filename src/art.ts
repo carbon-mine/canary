@@ -1,0 +1,504 @@
+export type ArtState = "flagged" | "cleared" | "draft" | "incomplete" | "pending";
+export type Sensitivity = "critical" | "high" | "medium" | "low" | "none";
+export type Readiness = "ready" | "needs-review" | "draft" | "incomplete" | "pending";
+export type ArtTheme = "dark" | "light" | "auto";
+
+export const ART_STATES: readonly ArtState[] = ["flagged", "cleared", "draft", "incomplete", "pending"];
+export const SENSITIVITY_LEVELS: readonly Sensitivity[] = ["none", "low", "medium", "high", "critical"];
+export const READINESS_STATES: readonly Readiness[] = ["ready", "needs-review", "draft", "incomplete", "pending"];
+
+const MONO_FONT = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+
+interface Palette {
+  bg: string;
+  border: string;
+  divider: string;
+  text: string;
+  muted: string;
+  track: string;
+  trackBorder: string;
+  body: string;
+  wing: string;
+  belly: string;
+  beak: string;
+  beakDark: string;
+  eye: string;
+  eyeGlint: string;
+  branch: string;
+  leaf: string;
+  pillBg: string;
+}
+
+const DARK_PALETTE: Palette = {
+  bg: "#19252B",
+  border: "#2B3E47",
+  divider: "#2B3E47",
+  text: "#E6EDF3",
+  muted: "#8B949E",
+  track: "#22323A",
+  trackBorder: "#344A55",
+  body: "#FFDD32",
+  wing: "#FFB621",
+  belly: "#FFF294",
+  beak: "#FF9A1F",
+  beakDark: "#F07B17",
+  eye: "#19252B",
+  eyeGlint: "#FFFFFF",
+  branch: "#A47148",
+  leaf: "#3FB950",
+  pillBg: "#213139",
+};
+
+const LIGHT_PALETTE: Palette = {
+  bg: "#F6F8FA",
+  border: "#D0D7DE",
+  divider: "#D0D7DE",
+  text: "#1F2328",
+  muted: "#59636E",
+  track: "#EAEEF2",
+  trackBorder: "#D0D7DE",
+  body: "#E5B000",
+  wing: "#F09D00",
+  belly: "#D9A400",
+  beak: "#F07B17",
+  beakDark: "#D9660A",
+  eye: "#19252B",
+  eyeGlint: "#19252B",
+  branch: "#8C5A32",
+  leaf: "#2DA44E",
+  pillBg: "#FFFFFF",
+};
+
+const SENSITIVITY_META: Record<Sensitivity, { label: string; color: string; segments: number }> = {
+  none: { label: "NONE", color: "#3fb950", segments: 0 },
+  low: { label: "LOW", color: "#58a6ff", segments: 1 },
+  medium: { label: "MEDIUM", color: "#d29922", segments: 2 },
+  high: { label: "HIGH", color: "#db6d28", segments: 3 },
+  critical: { label: "CRITICAL", color: "#f85149", segments: 4 },
+};
+
+const STATE_META: Record<ArtState, { label: string; badge: string; color: string; headline: string; subline: string }> = {
+  flagged: {
+    label: "canary · owner review",
+    badge: "REVIEW",
+    color: "#d29922",
+    headline: "owner review",
+    subline: "check flagged paths",
+  },
+  cleared: {
+    label: "canary · all clear",
+    badge: "CLEAR",
+    color: "#3fb950",
+    headline: "all clear",
+    subline: "no flags active",
+  },
+  draft: {
+    label: "canary · paused (draft)",
+    badge: "DRAFT",
+    color: "#8b949e",
+    headline: "paused (draft)",
+    subline: "checks on hold",
+  },
+  incomplete: {
+    label: "canary · partial check",
+    badge: "PARTIAL",
+    color: "#d29922",
+    headline: "partial check",
+    subline: "inventory truncated",
+  },
+  pending: {
+    label: "canary · checking",
+    badge: "SCAN",
+    color: "#58a6ff",
+    headline: "checking",
+    subline: "evaluating diff",
+  },
+};
+
+function escapeXml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&apos;");
+}
+
+function themeCss(palette: Palette, accent: string): string {
+  return [
+    `.card{fill:${palette.bg};stroke:${palette.border};stroke-width:1}`,
+    `.divider{stroke:${palette.divider};stroke-width:1}`,
+    `.title{fill:${palette.text}}`,
+    `.muted{fill:${palette.muted}}`,
+    `.track{fill:${palette.track};stroke:${palette.trackBorder};stroke-width:1}`,
+    `.pill-bg{fill:${palette.pillBg};stroke:${palette.border};stroke-width:1}`,
+    `.body{fill:${palette.body}}`,
+    `.wing{fill:${palette.wing}}`,
+    `.belly{fill:${palette.belly}}`,
+    `.beak{fill:${palette.beak}}`,
+    `.feet{fill:${palette.beakDark}}`,
+    `.eye{fill:${palette.eyeGlint}}`,
+    `.branch{fill:${palette.branch}}`,
+    `.leaf{fill:${palette.leaf}}`,
+    `.accent{fill:${accent}}`,
+    `.accent-stroke{stroke:${accent}}`,
+    `.halo{fill:${palette.body};opacity:0.10}`,
+  ].join("");
+}
+
+function buildThemeStyle(theme: ArtTheme, accent: string, extraCss: string): string {
+  if (theme === "light") {
+    return `<style>${themeCss(LIGHT_PALETTE, accent)}${extraCss}</style>`;
+  }
+  if (theme === "dark") {
+    return `<style>${themeCss(DARK_PALETTE, accent)}${extraCss}</style>`;
+  }
+  return `<style>${themeCss(DARK_PALETTE, accent)}@media (prefers-color-scheme: light){${themeCss(LIGHT_PALETTE, accent)}}${extraCss}</style>`;
+}
+
+function renderSpan(cls: string, text: string): string {
+  return `<tspan class="${cls}">${escapeXml(text)}</tspan>`;
+}
+
+function renderAsciiRow(x: number, y: number, spans: ReadonlyArray<readonly [string, string]>, extraClass = ""): string {
+  const cls = extraClass ? `ascii ${extraClass}` : "ascii";
+  const body = spans.map(([spanClass, text]) => renderSpan(spanClass, text)).join("");
+  return `<text x="${x}" y="${y}" xml:space="preserve" class="${cls}" font-family="${MONO_FONT}" font-size="13">${body}</text>`;
+}
+
+function renderCanaryFrames(state: ArtState): string {
+  const x = 68;
+  switch (state) {
+    case "flagged":
+      return [
+        `<g class="frame f0">`,
+        renderAsciiRow(x, 51, [["body", "   \\v/"]]),
+        renderAsciiRow(x, 65, [["body", "  ("], ["eye", " o"], ["body", ")"], ["beak", ">"]]),
+        renderAsciiRow(x, 79, [["wing", "  <("], ["belly", "="], ["wing", ")"]]),
+        renderAsciiRow(x, 92, [["feet", "   ^ ^"]]),
+        `</g>`,
+        `<g class="frame f1">`,
+        renderAsciiRow(x, 51, [["body", "   \\v/"]]),
+        renderAsciiRow(x, 65, [["beak", " <"], ["body", "("], ["eye", "o "], ["body", ")"]]),
+        renderAsciiRow(x, 79, [["wing", "  ("], ["belly", "="], ["wing", ")>"]]),
+        renderAsciiRow(x, 92, [["feet", "   ^ ^"]]),
+        `</g>`,
+        `<g class="frame f2">`,
+        renderAsciiRow(x, 49, [["body", "   ^v^"]]),
+        renderAsciiRow(x, 63, [["body", "  ("], ["eye", " >"], ["body", ")"], ["beak", ">"]]),
+        renderAsciiRow(x, 77, [["wing", "  <("], ["belly", "#"], ["wing", ")"]]),
+        renderAsciiRow(x, 90, [["feet", "   \" \""]]),
+        `</g>`,
+      ].join("");
+
+    case "cleared":
+      return [
+        `<g class="frame f0">`,
+        renderAsciiRow(x, 51, [["body", "   \\v/"], ["accent", "  ♪"]]),
+        renderAsciiRow(x, 65, [["body", "  ("], ["eye", " ^"], ["body", ")"], ["beak", ">"]]),
+        renderAsciiRow(x, 79, [["wing", "  /("], ["belly", "~"], ["wing", ")\\"]]),
+        renderAsciiRow(x, 92, [["feet", "   ^ ^"]]),
+        `</g>`,
+        `<g class="frame f1">`,
+        renderAsciiRow(x, 49, [["accent", " ♪ "], ["body", "\\v/"], ["accent", "  ✓"]]),
+        renderAsciiRow(x, 63, [["body", "  ("], ["eye", " ^"], ["body", ")"], ["beak", ">"]]),
+        renderAsciiRow(x, 77, [["wing", "  \\("], ["belly", "~"], ["wing", ")/"]]),
+        renderAsciiRow(x, 90, [["feet", "   \" \""]]),
+        `</g>`,
+        `<g class="frame f2">`,
+        renderAsciiRow(x, 51, [["body", "   ^v^"], ["accent", "  ♪"]]),
+        renderAsciiRow(x, 65, [["body", "  ("], ["eye", " o"], ["body", ")"], ["beak", ">"]]),
+        renderAsciiRow(x, 79, [["wing", "  /("], ["belly", "~"], ["wing", ")\\"]]),
+        renderAsciiRow(x, 92, [["feet", "   ^ ^"]]),
+        `</g>`,
+      ].join("");
+
+    case "draft":
+      return [
+        `<g class="frame f0">`,
+        renderAsciiRow(x, 52, [["body", "   \\v/"], ["accent", "  z"]]),
+        renderAsciiRow(x, 66, [["body", "  ("], ["muted", " -"], ["body", ")"], ["beak", ">"]]),
+        renderAsciiRow(x, 80, [["wing", "  ("], ["belly", "__"], ["wing", ")"]]),
+        renderAsciiRow(x, 92, [["feet", "   - -"]]),
+        `</g>`,
+        `<g class="frame f1">`,
+        renderAsciiRow(x, 50, [["body", "   \\v/"], ["accent", "   Z"]]),
+        renderAsciiRow(x, 64, [["body", "  ("], ["muted", " -"], ["body", ")"], ["beak", ">"], ["accent", " z"]]),
+        renderAsciiRow(x, 79, [["wing", "  ("], ["belly", "__"], ["wing", ")"]]),
+        renderAsciiRow(x, 92, [["feet", "   - -"]]),
+        `</g>`,
+        `<g class="frame f2">`,
+        renderAsciiRow(x, 52, [["body", "   _v_"], ["accent", "  z Z"]]),
+        renderAsciiRow(x, 66, [["body", "  ("], ["muted", " -"], ["body", ")"], ["beak", ">"]]),
+        renderAsciiRow(x, 80, [["wing", "  ("], ["belly", "__"], ["wing", ")"]]),
+        renderAsciiRow(x, 92, [["feet", "   - -"]]),
+        `</g>`,
+      ].join("");
+
+    case "incomplete":
+      return [
+        `<g class="frame f0">`,
+        renderAsciiRow(x, 51, [["body", "   \\v/"], ["accent", "  ?"]]),
+        renderAsciiRow(x, 65, [["body", "  ("], ["eye", " o"], ["body", ")"], ["beak", ">"]]),
+        renderAsciiRow(x, 79, [["wing", "  /("], ["belly", "?"], ["wing", ")\\"]]),
+        renderAsciiRow(x, 92, [["feet", "   ^ ^"]]),
+        `</g>`,
+        `<g class="frame f1">`,
+        renderAsciiRow(x, 51, [["accent", " ? "], ["body", "\\v/"]]),
+        renderAsciiRow(x, 65, [["beak", " <"], ["body", "("], ["eye", "o "], ["body", ")"]]),
+        renderAsciiRow(x, 79, [["wing", "  /("], ["belly", "?"], ["wing", ")\\"]]),
+        renderAsciiRow(x, 92, [["feet", "   ^ ^"]]),
+        `</g>`,
+        `<g class="frame f2">`,
+        renderAsciiRow(x, 50, [["body", "   /v\\"]]),
+        renderAsciiRow(x, 64, [["body", "  ("], ["eye", " O"], ["body", ")"], ["beak", ">"], ["accent", " ?"]]),
+        renderAsciiRow(x, 78, [["wing", "  /("], ["belly", "~"], ["wing", ")\\"]]),
+        renderAsciiRow(x, 91, [["feet", "   \" \""]]),
+        `</g>`,
+      ].join("");
+
+    case "pending":
+      return [
+        `<g class="frame f0">`,
+        renderAsciiRow(x, 51, [["body", "   \\v/"]]),
+        renderAsciiRow(x, 65, [["body", "  ("], ["eye", " o"], ["body", ")"], ["beak", ">"], ["accent", " ."]]),
+        renderAsciiRow(x, 79, [["wing", "  /("], ["belly", "~"], ["wing", ")\\"]]),
+        renderAsciiRow(x, 92, [["feet", "   ^ ^"]]),
+        `</g>`,
+        `<g class="frame f1">`,
+        renderAsciiRow(x, 49, [["body", "   ^v^"]]),
+        renderAsciiRow(x, 63, [["body", "  ("], ["eye", " o"], ["body", ")"], ["beak", ">"], ["accent", " .."]]),
+        renderAsciiRow(x, 77, [["wing", "  \\("], ["belly", "~"], ["wing", ")/"]]),
+        renderAsciiRow(x, 90, [["feet", "   \" \""]]),
+        `</g>`,
+        `<g class="frame f2">`,
+        renderAsciiRow(x, 51, [["body", "   \\v/"]]),
+        renderAsciiRow(x, 65, [["body", "  ("], ["eye", " >"], ["body", ")"], ["beak", ">"], ["accent", " ..."]]),
+        renderAsciiRow(x, 79, [["wing", "  /("], ["belly", "~"], ["wing", ")\\"]]),
+        renderAsciiRow(x, 92, [["feet", "   ^ ^"]]),
+        `</g>`,
+      ].join("");
+  }
+}
+
+function renderStateBeacon(state: ArtState, headline: string, subline: string): string {
+  const beaconX = 240;
+  let glyph: string;
+  switch (state) {
+    case "flagged":
+      glyph = `<text x="${beaconX}" y="62" xml:space="preserve" class="accent pulse" font-family="${MONO_FONT}" font-size="14" font-weight="700">[ ! ]<animate attributeName="opacity" values="1;0.35;1" dur="1.4s" repeatCount="indefinite"/></text>`;
+      break;
+    case "cleared":
+      glyph = `<text x="${beaconX}" y="62" xml:space="preserve" class="accent pulse" font-family="${MONO_FONT}" font-size="14" font-weight="700">✓  ♪<animate attributeName="opacity" values="1;0.65;1" dur="2.2s" repeatCount="indefinite"/></text>`;
+      break;
+    case "draft":
+      glyph = `<text x="${beaconX}" y="62" xml:space="preserve" class="accent drift" font-family="${MONO_FONT}" font-size="14" font-weight="700">z Z z<animate attributeName="opacity" values="0.85;0.35;0.85" dur="3.4s" repeatCount="indefinite"/></text>`;
+      break;
+    case "incomplete":
+      glyph = `<text x="${beaconX}" y="62" xml:space="preserve" class="accent pulse" font-family="${MONO_FONT}" font-size="14" font-weight="700">[ ? ] .<animate attributeName="opacity" values="1;0.4;1" dur="1.8s" repeatCount="indefinite"/></text>`;
+      break;
+    case "pending":
+      glyph = [
+        `<text x="${beaconX}" y="62" xml:space="preserve" class="accent" font-family="${MONO_FONT}" font-size="14" font-weight="700">`,
+        `[`,
+        `<tspan>.<animate attributeName="opacity" values="0.2;1;0.2" dur="1.2s" begin="0s" repeatCount="indefinite"/></tspan>`,
+        `<tspan>.<animate attributeName="opacity" values="0.2;1;0.2" dur="1.2s" begin="0.3s" repeatCount="indefinite"/></tspan>`,
+        `<tspan>.<animate attributeName="opacity" values="0.2;1;0.2" dur="1.2s" begin="0.6s" repeatCount="indefinite"/></tspan>`,
+        `]`,
+        `</text>`,
+      ].join("");
+      break;
+  }
+
+  return [
+    glyph,
+    `<text x="${beaconX}" y="81" class="title" font-family="${MONO_FONT}" font-size="12" font-weight="700">${escapeXml(headline)}</text>`,
+    `<text x="${beaconX}" y="97" class="muted" font-family="${MONO_FONT}" font-size="10.5">${escapeXml(subline)}</text>`,
+  ].join("");
+}
+
+function hopValuesForState(state: ArtState): { values: string; dur: string; frameDur: string } {
+  switch (state) {
+    case "flagged":
+      return { values: "0 0; -8 0; -8 -2; 6 0; 6 -2; 0 0", dur: "3.2s", frameDur: "2.4s" };
+    case "cleared":
+      return { values: "0 0; 4 -3; 8 0; 2 -2; -4 0; 0 0", dur: "3.4s", frameDur: "2.6s" };
+    case "draft":
+      return { values: "0 0; 0 -1; 0 0", dur: "4.2s", frameDur: "4.2s" };
+    case "incomplete":
+      return { values: "0 0; -14 0; -10 -2; 12 0; 8 -2; 0 0", dur: "4.0s", frameDur: "3.0s" };
+    case "pending":
+      return { values: "0 0; 6 -3; 12 0; 6 -3; 0 0; -6 -2; 0 0", dur: "2.8s", frameDur: "2.1s" };
+  }
+}
+
+export function artHeaders(): Record<string, string> {
+  return {
+    "Content-Type": "image/svg+xml; charset=utf-8",
+    "Cache-Control": "public, max-age=3600",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline';",
+  };
+}
+
+export function renderCanaryArtSvg(options: {
+  state: ArtState;
+  sensitivity?: Sensitivity;
+  theme?: ArtTheme;
+}): string {
+  const { state, sensitivity, theme = "auto" } = options;
+  const meta = STATE_META[state];
+  const activeSensitivity = state === "flagged" && sensitivity && sensitivity !== "none"
+    ? SENSITIVITY_META[sensitivity]
+    : undefined;
+
+  const accent = activeSensitivity ? activeSensitivity.color : meta.color;
+  const badge = activeSensitivity ? activeSensitivity.label : meta.badge;
+  const subline = activeSensitivity ? `${activeSensitivity.label.toLowerCase()} sensitivity` : meta.subline;
+  const timing = hopValuesForState(state);
+
+  const extraCss = [
+    `.frame{opacity:0}`,
+    `.f0{animation:cf0 ${timing.frameDur} steps(1,end) infinite}`,
+    `.f1{animation:cf1 ${timing.frameDur} steps(1,end) infinite}`,
+    `.f2{animation:cf2 ${timing.frameDur} steps(1,end) infinite}`,
+    `@keyframes cf0{0%,33.3%{opacity:1}33.4%,100%{opacity:0}}`,
+    `@keyframes cf1{0%,33.3%{opacity:0}33.4%,66.6%{opacity:1}66.7%,100%{opacity:0}}`,
+    `@keyframes cf2{0%,66.6%{opacity:0}66.7%,100%{opacity:1}}`,
+    `@keyframes pulseDot{0%,100%{opacity:1}50%{opacity:0.35}}`,
+    `.dot-pulse{animation:pulseDot 1.6s ease-in-out infinite}`,
+    `@keyframes pulseGlyph{0%,100%{opacity:1}50%{opacity:0.45}}`,
+    `.pulse{animation:pulseGlyph 1.6s ease-in-out infinite}`,
+    `@keyframes driftZ{0%,100%{transform:translateY(0px)}50%{transform:translateY(-2px)}}`,
+    `.drift{animation:driftZ 3.4s ease-in-out infinite}`,
+    `@media (prefers-reduced-motion: reduce){.frame{animation:none}.f0{opacity:1}.dot-pulse,.pulse,.drift{animation:none}}`,
+  ].join("");
+
+  const title = escapeXml(`${meta.label} (${badge.toLowerCase()})`);
+  const headerLabel = escapeXml(meta.label);
+  const badgeText = escapeXml(badge);
+
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="420" height="116" viewBox="0 0 420 116" role="img" aria-label="${title}">`,
+    `<title>${title}</title>`,
+    buildThemeStyle(theme, accent, extraCss),
+    `<rect class="card" x="0.5" y="0.5" width="419" height="115" rx="10"/>`,
+    `<circle class="accent dot-pulse" cx="18" cy="16" r="3.5"><animate attributeName="opacity" values="1;0.35;1" dur="1.6s" repeatCount="indefinite"/></circle>`,
+    `<text x="28" y="20" class="title" font-family="${MONO_FONT}" font-size="11.5" font-weight="600">${headerLabel}</text>`,
+    `<rect x="336" y="7" width="70" height="18" rx="9" fill="${accent}" fill-opacity="0.16" stroke="${accent}" stroke-opacity="0.55" stroke-width="1"/>`,
+    `<text x="371" y="19.5" text-anchor="middle" fill="${accent}" font-family="${MONO_FONT}" font-size="9.5" font-weight="700" letter-spacing="0.06em">${badgeText}</text>`,
+    `<line class="divider" x1="14" y1="30" x2="406" y2="30"/>`,
+    `<g>`,
+    `<ellipse class="halo" cx="108" cy="69" rx="44" ry="22"/>`,
+    `<g>`,
+    `<animateTransform attributeName="transform" type="translate" values="${timing.values}" dur="${timing.dur}" repeatCount="indefinite"/>`,
+    renderCanaryFrames(state),
+    `</g>`,
+    `<text x="22" y="103" xml:space="preserve" font-family="${MONO_FONT}" font-size="13"><tspan class="leaf">~</tspan><tspan class="branch">=====o=====o=====</tspan><tspan class="leaf">\\/</tspan></text>`,
+    `</g>`,
+    `<line class="divider" x1="224" y1="42" x2="224" y2="102"/>`,
+    renderStateBeacon(state, meta.headline, subline),
+    `</svg>`,
+  ].join("");
+}
+
+function readinessMeta(
+  readiness: Readiness,
+  sensitivity: Sensitivity,
+  findingsCount?: number,
+): { label: string; color: string } {
+  const safeCount = typeof findingsCount === "number" && Number.isFinite(findingsCount) && findingsCount > 0
+    ? Math.floor(findingsCount)
+    : 0;
+
+  switch (readiness) {
+    case "ready":
+      return { label: "READY", color: "#3fb950" };
+    case "needs-review": {
+      const reviewColor = sensitivity !== "none" ? SENSITIVITY_META[sensitivity].color : "#d29922";
+      const label = safeCount > 0 ? `NEEDS REVIEW (${safeCount})` : "NEEDS REVIEW";
+      return { label, color: reviewColor };
+    }
+    case "draft":
+      return { label: "DRAFT · PAUSED", color: "#8b949e" };
+    case "incomplete":
+      return { label: "INCOMPLETE", color: "#d29922" };
+    case "pending":
+      return { label: "CHECKING...", color: "#58a6ff" };
+  }
+}
+
+function renderReadinessIcon(readiness: Readiness, color: string): string {
+  switch (readiness) {
+    case "ready":
+      return `<path d="M272 36.5l2.5 2.5 4.8-5" fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`;
+    case "needs-review":
+      return `<text x="275.5" y="40.5" text-anchor="middle" fill="${color}" font-family="${MONO_FONT}" font-size="11.5" font-weight="700">!</text>`;
+    case "draft":
+      return `<rect x="272.5" y="32.5" width="2" height="8" rx="0.8" fill="${color}"/><rect x="276.5" y="32.5" width="2" height="8" rx="0.8" fill="${color}"/>`;
+    case "incomplete":
+      return `<text x="275.5" y="40.5" text-anchor="middle" fill="${color}" font-family="${MONO_FONT}" font-size="11" font-weight="700">?</text>`;
+    case "pending":
+      return `<circle cx="275.5" cy="36.5" r="3.6" fill="none" stroke="${color}" stroke-width="1.6" stroke-dasharray="14 8"><animateTransform attributeName="transform" type="rotate" from="0 275.5 36.5" to="360 275.5 36.5" dur="1.4s" repeatCount="indefinite"/></circle>`;
+  }
+}
+
+export function renderStatusStripSvg(options: {
+  sensitivity: Sensitivity;
+  readiness: Readiness;
+  findingsCount?: number;
+  theme?: ArtTheme;
+}): string {
+  const { sensitivity, readiness, findingsCount, theme = "auto" } = options;
+  const sens = SENSITIVITY_META[sensitivity];
+  const ready = readinessMeta(readiness, sensitivity, findingsCount);
+
+  const extraCss = [
+    `@keyframes segPulse{0%,100%{opacity:1}50%{opacity:0.45}}`,
+    `.seg-critical{animation:segPulse 1.1s ease-in-out infinite}`,
+    `@keyframes readyPulse{0%,100%{opacity:1}50%{opacity:0.35}}`,
+    `.ready-dot{animation:readyPulse 1.5s ease-in-out infinite}`,
+    `@media (prefers-reduced-motion: reduce){.seg-critical,.ready-dot{animation:none}}`,
+  ].join("");
+
+  const segments: string[] = [];
+  for (let i = 0; i < 4; i++) {
+    const sx = 16 + i * 31;
+    const filled = i < sens.segments;
+    if (filled) {
+      const pulseClass = sensitivity === "critical" ? ` class="seg-critical"` : "";
+      const anim = sensitivity === "critical"
+        ? `<animate attributeName="opacity" values="1;0.45;1" dur="1.1s" begin="${(i * 0.14).toFixed(2)}s" repeatCount="indefinite"/>`
+        : "";
+      segments.push(`<rect x="${sx}" y="29" width="26" height="12" rx="3" fill="${sens.color}"${pulseClass}>${anim}</rect>`);
+    } else {
+      segments.push(`<rect class="track" x="${sx}" y="29" width="26" height="12" rx="3"/>`);
+    }
+  }
+
+  const noneCheck = sensitivity === "none"
+    ? `<circle cx="151" cy="35" r="5" fill="#3fb950" fill-opacity="0.18" stroke="#3fb950" stroke-width="1"/><path d="M148.5 35l1.8 1.8 3.2-3.4" fill="none" stroke="#3fb950" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>`
+    : "";
+  const sensTextX = sensitivity === "none" ? 161 : 147;
+
+  const readyFontSize = ready.label.length > 14 ? "9.5" : "10.5";
+  const ariaLabel = escapeXml(`canary status: sensitivity ${sens.label.toLowerCase()}, readiness ${ready.label.toLowerCase()}`);
+
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="460" height="58" viewBox="0 0 460 58" role="img" aria-label="${ariaLabel}">`,
+    `<title>${ariaLabel}</title>`,
+    buildThemeStyle(theme, ready.color, extraCss),
+    `<rect class="card" x="0.5" y="0.5" width="459" height="57" rx="10"/>`,
+    `<text x="16" y="19" class="muted" font-family="${MONO_FONT}" font-size="9.5" font-weight="700" letter-spacing="0.08em">SENSITIVITY</text>`,
+    ...segments,
+    noneCheck,
+    `<text x="${sensTextX}" y="39.5" fill="${sens.color}" font-family="${MONO_FONT}" font-size="12" font-weight="700">${escapeXml(sens.label)}</text>`,
+    `<line class="divider" x1="234" y1="10" x2="234" y2="48"/>`,
+    `<text x="249" y="19" class="muted" font-family="${MONO_FONT}" font-size="9.5" font-weight="700" letter-spacing="0.08em">PR READINESS</text>`,
+    `<rect x="249" y="25" width="195" height="23" rx="11.5" fill="${ready.color}" fill-opacity="0.14" stroke="${ready.color}" stroke-opacity="0.6" stroke-width="1"/>`,
+    `<circle class="ready-dot" cx="262" cy="36.5" r="3.5" fill="${ready.color}"><animate attributeName="opacity" values="1;0.35;1" dur="1.5s" repeatCount="indefinite"/></circle>`,
+    renderReadinessIcon(readiness, ready.color),
+    `<text x="285" y="40" fill="${ready.color}" font-family="${MONO_FONT}" font-size="${readyFontSize}" font-weight="700" letter-spacing="0.03em">${escapeXml(ready.label)}</text>`,
+    `</svg>`,
+  ].join("");
+}

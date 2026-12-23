@@ -2,8 +2,11 @@ import { readFile } from "node:fs/promises";
 import { evaluate, type Change } from "./policy.js";
 import { renderComment } from "./comment.js";
 
-const USAGE = "Usage: npm run replay -- <fixture.json> [--format json|markdown]";
-const [fixture, option, format, ...extra] = process.argv.slice(2);
+const USAGE = "Usage: npm run replay -- <fixture.json> [--format json|markdown] [--plain]";
+const args = process.argv.slice(2);
+const plain = args.includes("--plain");
+const positional = args.filter((arg: string) => arg !== "--plain");
+const [fixture, option, format, ...extra] = positional;
 
 function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" ? value as Record<string, unknown> : {};
@@ -52,7 +55,7 @@ async function replay() {
   if (typeof draft !== "boolean" || typeof complete !== "boolean" || typeof existing !== "boolean") {
     throw new Error("draft, complete and existing must be booleans");
   }
-  const rendered = renderComment({ repository, pr, head, base, draft, complete, findings }, existing);
+  const rendered = renderComment({ repository, pr, head, base, draft, complete, findings, plain }, existing);
   if (rendered) console.log(rendered);
 }
 

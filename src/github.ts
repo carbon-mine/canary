@@ -138,6 +138,7 @@ export async function assessPull(input: {
   repository: string; policy: readonly Rule[];
   token: string; number: number; mode: "comments" | "shadow";
   slug?: string; appId?: string; commentId?: number;
+  artBaseUrl?: string; plain?: boolean;
   current: () => boolean;
 }) {
   const { token, number, repository } = input;
@@ -160,7 +161,9 @@ export async function assessPull(input: {
   if (!sameRevision(pr, current) || !input.current()) return { retry: true };
   if (input.mode === "comments" && input.slug && comment !== null) {
     const body = renderComment({ repository, pr: number, head: pr.head.sha,
-      base: pr.base.sha, findings, complete, draft: pr.draft }, Boolean(comment));
+      base: pr.base.sha, findings, complete, draft: pr.draft,
+      filesRead: files.length, filesExpected: pr.changed_files,
+      artBaseUrl: input.artBaseUrl, plain: input.plain }, Boolean(comment));
     if (body && body !== comment?.body) {
       const target = comment ? repoPath + "/issues/comments/" + comment.id : comments;
       const { data } = await github<Comment>(target, token, comment ? "PATCH" : "POST", { body });

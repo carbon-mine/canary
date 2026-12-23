@@ -27,6 +27,15 @@ function object(value: unknown): Record<string, unknown> {
     value as Record<string, unknown> : {};
 }
 
+const VALID_SENSITIVITIES = new Set(["critical", "high", "medium", "low"]);
+const VALID_APP_SLUGS = new Set(["canary", "carbon-canary", "canary-panel", "carbon-canary-panel"]);
+
+function safeRelativePath(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= 256 &&
+    !/[\p{C}]/u.test(value) && value.split("/").every(segment => segment &&
+      segment !== "." && segment !== ".." && !segment.replaceAll("\\*", "").includes("\\"));
+}
+
 function rulesAt(value: unknown, field: string): Rule[] {
   if (!Array.isArray(value) || value.length < 1 || value.length > 64) throw new Error(field);
   const used = new Set<string>();
@@ -40,12 +49,32 @@ function rulesAt(value: unknown, field: string): Rule[] {
     if (typeof rule.question !== "string" || !rule.question.trim() || rule.question.length > 300 ||
         /[\p{C}]/u.test(rule.question)) throw new Error(key + ".question");
     if (!Array.isArray(rule.paths) || !rule.paths.length || rule.paths.length > 64 ||
-        !rule.paths.every((path: unknown) => typeof path === "string" && path.length <= 256 &&
-          !/[\p{C}]/u.test(path) && path.split("/").every(segment => segment &&
-            segment !== "." && segment !== ".." && !segment.replaceAll("\\*", "").includes("\\")))) {
+        !rule.paths.every(safeRelativePath)) {
       throw new Error(key + ".paths");
     }
-    return { id: rule.id, question: rule.question, paths: rule.paths as string[] };
+    if (rule.category !== undefined && (typeof rule.category !== "string" || !/^[a-z][a-z\d-]{0,31}$/.test(rule.category))) {
+      throw new Error(key + ".category");
+    }
+    if (rule.sensitivity !== undefined && (typeof rule.sensitivity !== "string" || !VALID_SENSITIVITIES.has(rule.sensitivity))) {
+      throw new Error(key + ".sensitivity");
+    }
+    if (rule.action !== undefined && (typeof rule.action !== "string" || !rule.action.trim() ||
+        rule.action.length > 300 || /[\p{C}]/u.test(rule.action))) {
+      throw new Error(key + ".action");
+    }
+    if (rule.references !== undefined && (!Array.isArray(rule.references) || rule.references.length > 16 ||
+        !rule.references.every(ref => safeRelativePath(ref) && !/^[a-z]+:/i.test(ref)))) {
+      throw new Error(key + ".references");
+    }
+    return {
+      id: rule.id,
+      question: rule.question,
+      paths: rule.paths as string[],
+      ...(rule.category !== undefined ? { category: rule.category as string } : {}),
+      ...(rule.sensitivity !== undefined ? { sensitivity: rule.sensitivity as "critical" | "high" | "medium" | "low" } : {}),
+      ...(rule.action !== undefined ? { action: rule.action as string } : {}),
+      ...(rule.references !== undefined ? { references: rule.references as string[] } : {}),
+    };
   });
 }
 
@@ -95,7 +124,7 @@ export function panelAdvisory(raw: string | undefined, scope: RepositoryScope, p
       !positiveId(installationId) || installationId === scope.installationId ||
       typeof appId !== "string" || !/^[1-9][0-9]*$/.test(appId) ||
       typeof appKey !== "string" || !appKey.startsWith("-----BEGIN PRIVATE KEY-----") ||
-      typeof appSlug !== "string" || !/^carbon-canary-panel$/.test(appSlug)) return;
+      typeof appSlug !== "string" || !VALID_APP_SLUGS.has(appSlug)) return;
   return { installationId, APP_ID: appId, APP_KEY: appKey, APP_SLUG: appSlug };
 }
 

@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "repositories": [
+    {
+      "fullName": "carbon-mine/carbon-desktop",
+      "repositoryId": 204000,
+      "installationId": 904000,
+      "policyRevision": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "mode": "disabled",
+      "rules": [
+        {
+          "id": "instance-isolation",
+          "category": "isolation",
+          "sensitivity": "critical",
+          "question": "Does this change how desktop instances, runtime directories, or local state are isolated?",
+          "action": "Verify separate instances cannot read, overwrite, or collide on each other's files or state.",
+          "paths": ["src/instances/**", "src/runtime/**", "src/storage/**"]
+        },
+        {
+          "id": "launch-permissions",
+          "category": "permissions",
+          "sensitivity": "critical",
+          "question": "Does this expand process launch arguments, IPC capabilities, or OS permissions?",
+          "action": "Confirm spawned commands, IPC handlers, and privilege boundaries stay least-privilege.",
+          "paths": ["src/launch/**", "src/ipc/**", "src/permissions/**"]
+        },
+        {
+          "id": "updater-signing",
+          "category": "security",
+          "sensitivity": "critical",
+          "question": "Does this alter auto-update verification, artifact signing, or trusted update sources?",
+          "action": "Verify signature checks, checksum validation, and update channel pinning remain enforced.",
+          "paths": ["src/updater/**", "scripts/sign*", "build/signing/**"]
+        },
+        {
+          "id": "desktop-release",
+          "category": "ci-release",
+          "sensitivity": "high",
+          "question": "Does this change which desktop artifacts are built, packaged, or published?",
+          "action": "Confirm CI release gates, pinned dependencies, and packaging targets stay intact.",
+          "paths": [".github/workflows/**", "package-lock.json", "electron-builder.*"]
+        },
+        {
+          "id": "desktop-docs",
+          "category": "communication",
+          "sensitivity": "medium",
+          "question": "Does this change what users are promised about desktop security, updates, or data handling?",
+          "action": "Check that documented guarantees match the shipped desktop behavior.",
+          "paths": ["README.md", "docs/**"]
+        }
+      ]
+    }
+  ]
+}
