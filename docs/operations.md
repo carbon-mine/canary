@@ -2,7 +2,7 @@
 
 The rules-only pilot accepts signed pull request and push events from the configured installation of the canary repository. Shadow mode writes assessment metadata to Worker logs. Comments mode can publish on one designated pilot pull request. Native GitHub protections and CI are independent.
 
-See the [architecture guide](architecture.md) for the request flow, Durable Object layout, and design invariants. For policy approval, activation records, and promotion rules, see [policy-promotion.md](policy-promotion.md). For hosting rationale, see the [ADR index](adr/README.md).
+See the [architecture guide](architecture.md) for the request flow, Durable Object layout, and design invariants. For policy approval, activation records, and promotion rules, see [policy-promotion.md](policy-promotion.md). For the Carbon Panel charter reconciliation audit, see [panel-policy-audit.md](panel-policy-audit.md). For hosting rationale, see the [ADR index](adr/README.md).
 
 ## Deployment
 
@@ -112,6 +112,15 @@ Durable Object SQLite state inside `RepositoryReview` persists across code deplo
 
 - **Compatible code rollbacks succeed** when the target Worker bundle matches the stored schema version.
 - **Incompatible downgrades fail closed** when stored `schema_meta` reports a schema version newer than the deployed code supports. This prevents an older Worker from corrupting stored sticky comment IDs, tombstones, or pending `generation` counters; use forward repair instead of forcing a downgrade.
+
+### Outage recovery & independent merge path (CAN-47)
+
+Verified active rulesets on `carbon-mine/canary`:
+
+- **`Protect main` (`30215909`)** and **`Queue reviewed changes to main` (`30215914`)**, both with zero bypass actors.
+- The sole required status check is **`canary repository checks`** (GitHub Actions app `15368`). **No** canary bot signal is required to merge, so maintainers can land recovery PRs through the normal review and merge queue even when canary is completely offline.
+
+No live outage rehearsal timestamp is recorded here yet; use the staging verification and [rollback runbook](#rollback--forward-repair-runbook-can-38) when rehearsing recovery changes.
 
 The repository object reconciles open pull requests every 30 minutes. An installation suspension pauses the affected work. Repository removal or uninstall clears the affected local queue and comment records. Restoring access asks GitHub for a fresh repository-scoped token before any assessment. A missing installation reported during token issuance pauses the scope until access is restored. API failures trigger bounded retries. Closed pull requests retire their work. The pilot stores delivery IDs, jobs and app comment IDs, without storing diffs or access tokens.
 

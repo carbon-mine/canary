@@ -3,50 +3,50 @@
   "repositories": [
     {
       "fullName": "carbon-mine/carbon-desktop",
-      "repositoryId": 204000,
+      "repositoryId": 1472651070,
       "installationId": 904000,
-      "policyRevision": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "policyRevision": "c7956b3644db2d8a30ef3295bd22fb5848c1dbe4",
       "mode": "disabled",
       "rules": [
         {
           "id": "instance-isolation",
           "category": "isolation",
           "sensitivity": "critical",
-          "question": "Instance isolation or local storage changed",
+          "question": "Instance isolation, profiles, or local storage changed",
           "action": "Verify separate instances cannot read, overwrite, or collide on each other's files or state.",
-          "paths": ["src/instances/**", "src/runtime/**", "src/storage/**"]
+          "paths": ["crates/isolation-probe/**", "crates/profiles/**", "crates/store/**", "crates/runtime/**"]
         },
         {
-          "id": "launch-permissions",
+          "id": "account-launch",
           "category": "permissions",
           "sensitivity": "critical",
-          "question": "Launch arguments, IPC, or OS permissions changed",
-          "action": "Verify spawned commands, IPC handlers, and privilege boundaries stay least-privilege.",
-          "paths": ["src/launch/**", "src/ipc/**", "src/permissions/**"]
+          "question": "Account auth, session, or launch permissions changed",
+          "action": "Verify credentials, tokens, spawned launch arguments, and session boundaries stay minimal and isolated.",
+          "paths": ["crates/account/**", "crates/session/**", "crates/play/**"]
         },
         {
-          "id": "updater-signing",
-          "category": "security",
-          "sensitivity": "critical",
-          "question": "Auto-update verification or signing changed",
-          "action": "Verify signature checks, checksum validation, and update channel pinning stay enforced.",
-          "paths": ["src/updater/**", "scripts/sign*", "build/signing/**"]
+          "id": "desktop-migration",
+          "category": "data",
+          "sensitivity": "high",
+          "question": "Profile migration or bootstrap logic changed",
+          "action": "Verify existing profiles upgrade cleanly without data loss and rollback stays safe.",
+          "paths": ["crates/migrate/**", "crates/profile-bootstrap/**"]
         },
         {
           "id": "desktop-release",
           "category": "ci-release",
           "sensitivity": "high",
-          "question": "Desktop build, packaging, or release workflows changed",
-          "action": "Verify CI release gates, pinned dependencies, and packaging targets stay intact.",
-          "paths": [".github/workflows/**", "package-lock.json", "electron-builder.*"]
+          "question": "Desktop CI, workspace dependencies, or release workflows changed",
+          "action": "Verify required checks, pinned dependencies, and build targets stay intact.",
+          "paths": [".github/workflows/**", "Cargo.toml", "Cargo.lock"]
         },
         {
-          "id": "desktop-docs",
+          "id": "desktop-public-terms",
           "category": "communication",
           "sensitivity": "medium",
-          "question": "Public security, update, or data-handling docs changed",
+          "question": "Public desktop promises, privacy, or terms changed",
           "action": "Verify documented guarantees match shipped desktop behavior.",
-          "paths": ["README.md", "docs/**"]
+          "paths": ["README.md", "PRIVACY.md", "TERMS.md"]
         }
       ]
     }

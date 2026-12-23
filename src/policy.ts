@@ -14,7 +14,7 @@ export type Rule = {
 
 export const selfPolicy: readonly Rule[] = [
   { id: "github-access", category: "permissions", sensitivity: "critical",
-    paths: ["src/github.ts", "src/worker.ts"],
+    paths: ["src/github.ts", "src/webhook.ts", "src/worker.ts"],
     question: "GitHub access & webhooks changed",
     action: "Verify webhook signature checks, API permissions, and read/write scope stay minimal." },
   { id: "review-policy", category: "policy", sensitivity: "high",

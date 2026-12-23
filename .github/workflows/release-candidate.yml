@@ -28,12 +28,27 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          repo_root="$(pwd)"
           bundle="$RUNNER_TEMP/canary-candidate"
           npm exec -- wrangler deploy --dry-run --env staging --outdir "$bundle"
           CANARY_WORKER_BUNDLE="$bundle/worker.js" node --test test/worker-dogfood.test.mjs
+          lockfile_sha256="$(sha256sum "$repo_root/package-lock.json" | awk '{print $1}')"
           cd "$bundle"
           sha256sum worker.js > SHA256SUMS
+          worker_sha256="$(awk '{print $1}' SHA256SUMS)"
           printf '%s\n' "$GITHUB_SHA" > REVISION
+          node -e '
+            const fs = require("node:fs");
+            const [revision, workerSha256, lockfileSha256, wranglerPath] = process.argv.slice(1);
+            const raw = fs.readFileSync(wranglerPath, "utf8")
+              .replace(/"(?:\\.|[^"\\])*"|\/\/.*|\/\*[\s\S]*?\*\//g, m => m.startsWith("\"") ? m : "");
+            const config = JSON.parse(raw);
+            if (!Array.isArray(config.migrations)) {
+              throw new Error("wrangler.jsonc migrations must be an array");
+            }
+            const manifest = { revision, workerSha256, lockfileSha256, migrations: config.migrations };
+            fs.writeFileSync("MANIFEST.json", JSON.stringify(manifest, null, 2) + "\n");
+          ' "$GITHUB_SHA" "$worker_sha256" "$lockfile_sha256" "$repo_root/wrangler.jsonc"
           sha256sum --check SHA256SUMS
       - name: Upload the verified candidate
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -43,5 +58,6 @@ jobs:
             ${{ runner.temp }}/canary-candidate/worker.js
             ${{ runner.temp }}/canary-candidate/SHA256SUMS
             ${{ runner.temp }}/canary-candidate/REVISION
+            ${{ runner.temp }}/canary-candidate/MANIFEST.json
           if-no-files-found: error
           retention-days: 14
